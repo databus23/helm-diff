@@ -173,6 +173,12 @@ func getRelease(release string, revision int, namespace, kubeContext string) ([]
 	return outputWithRichError(cmd)
 }
 
+func updateDependencies(chart string) ([]byte, error) {
+	args := []string{"dependency", "update", chart}
+	cmd := exec.Command(os.Getenv("HELM_BIN"), args...)
+	return outputWithRichError(cmd)
+}
+
 // getHooks returns the hooks of the given release revision.
 // A revision of 0 means the newest revision.
 func getHooks(release string, revision int, namespace, kubeContext string) ([]byte, error) {
