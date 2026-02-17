@@ -124,7 +124,9 @@ func printDyffReport(r *Report, to io.Writer) {
 	}()
 
 	var hidden []ReportEntry
+	context := -1
 	for _, entry := range r.Entries {
+		context = entry.Context
 		if !dyffShows(entry) {
 			hidden = append(hidden, entry)
 			continue
@@ -169,6 +171,11 @@ func printDyffReport(r *Report, to io.Writer) {
 	if key := singleChangedEntryKey(r.Entries); key != "" {
 		_, _ = fmt.Fprintln(to, key)
 	}
+
+	if context != -1 {
+		reportWriter.MultilineContextLines = context
+	}
+
 	_ = reportWriter.WriteReport(to)
 	// Report the changes dyff was not given, so that a hidden change is not
 	// mistaken for the absence of a change.
