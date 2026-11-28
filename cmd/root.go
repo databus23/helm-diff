@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ The Helm Diff Plugin
 // New creates a new cobra client
 func New() *cobra.Command {
 	chartCommand := newChartCommand()
+	var color colorFlag
 
 	cmd := &cobra.Command{
 		Use:   "diff",
@@ -46,8 +48,7 @@ func New() *cobra.Command {
 			var fc *bool
 
 			if cmd.Flags().Changed("color") {
-				v, _ := cmd.Flags().GetBool("color")
-				fc = &v
+				fc = color.value
 			} else {
 				v, err := strconv.ParseBool(os.Getenv("HELM_DIFF_COLOR"))
 				if err == nil {
@@ -85,7 +86,8 @@ func New() *cobra.Command {
 
 	// add no-color as global flag
 	cmd.PersistentFlags().Bool("no-color", false, "remove colors from the output. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not \"dumb\"")
-	cmd.PersistentFlags().Bool("color", false, "color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not \"dumb\"")
+	cmd.PersistentFlags().Var(&color, "color", "color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not \"dumb\"")
+	cmd.PersistentFlags().Lookup("color").NoOptDefVal = envTrue
 	// add flagset from chartCommand
 	cmd.Flags().AddFlagSet(chartCommand.Flags())
 	cmd.AddCommand(newVersionCmd(), chartCommand)
@@ -98,4 +100,42 @@ func New() *cobra.Command {
 	)
 	cmd.SetHelpCommand(&cobra.Command{}) // Disable the help command
 	return cmd
+}
+
+// colorFlag is the value of the --color flag. Besides a bool, it accepts the
+// values of the global --color flag of Helm 4, which Helm 4 passes on to the
+// plugin when they are given as --color=<value>.
+type colorFlag struct {
+	// value is nil when the terminal decides.
+	value *bool
+}
+
+func (c *colorFlag) Set(s string) error {
+	switch s {
+	case "always":
+		s = envTrue
+	case "never":
+		s = envFalse
+	case "auto":
+		c.value = nil
+		return nil
+	}
+	v, err := strconv.ParseBool(s)
+	if err != nil {
+		return errors.New(`must be a bool or one of "always", "never", "auto"`)
+	}
+	c.value = &v
+	return nil
+}
+
+func (c *colorFlag) String() string {
+	if c.value == nil {
+		return ""
+	}
+	return strconv.FormatBool(*c.value)
+}
+
+// Type reports a bool, so that the help shows --color like the other switches.
+func (c *colorFlag) Type() string {
+	return "bool"
 }
