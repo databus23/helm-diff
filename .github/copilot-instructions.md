@@ -8,7 +8,7 @@ Always reference these instructions first and fallback to search or bash command
 
 **Prerequisites:**
 - Go >= 1.27 (currently uses Go 1.27.1)
-- Helm v3 (tested with v3.17.4 and v3.18.6)
+- Helm v3 and v4 (tested with v3.22.1 and v4.3.2)
 
 **Build Process:**
 - Build the plugin: `make build` - includes linting and compiles the binary.
