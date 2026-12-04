@@ -285,14 +285,17 @@ func contentSearch(report *Report, possiblyRemoved []string, oldIndex map[string
 				}
 			}
 
+			// Compare copies: doDiff redacts or decodes the secrets it reports itself,
+			// and a secret that is already redacted does not parse a second time.
+			oldCandidate, newCandidate := *oldContent, *newContent
 			switch {
 			case options.ShowSecretsDecoded:
-				decodeSecrets(oldContent, newContent)
+				decodeSecrets(&oldCandidate, &newCandidate)
 			case !options.ShowSecrets:
-				redactSecrets(oldContent, newContent)
+				redactSecrets(&oldCandidate, &newCandidate)
 			}
 
-			diff := diffMappingResults(oldContent, newContent, options.StripTrailingCR)
+			diff := diffMappingResults(&oldCandidate, &newCandidate, options.StripTrailingCR)
 			delta := actualChanges(diff)
 			if delta == 0 || len(diff) == 0 {
 				continue
