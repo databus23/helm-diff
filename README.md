@@ -161,7 +161,7 @@ Available Commands:
 Flags:
       --allow-unreleased                         enables diffing of releases that are not yet deployed via Helm
   -a, --api-versions stringArray                 Kubernetes api versions used for Capabilities.APIVersions
-      --color                                    color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
+      --color                                    color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
   -C, --context int                              output NUM lines of context around changes (default -1)
       --detailed-exitcode                        return a non-zero exit code when there are changes
       --devel                                    use development versions, too. Equivalent to version '>0.0.0-0'. If --version is set, this is ignored.
@@ -336,6 +336,21 @@ rules:
 
 A kind that is missing from the role makes the diff fail on that resource, so the set has to cover everything the chart renders — including the kinds it only renders under some values.
 
+### Colors with Helm 4
+
+Helm 4 has a global `--color` flag of its own that takes a value (`never`, `auto` or `always`), and it reads that flag before it starts the plugin. A bare `--color` followed by another argument is therefore read by Helm as `--color <argument>` and rejected:
+
+```console
+$ helm diff upgrade --color -f values.yaml my-release ./chart
+level=WARN msg="command failed" error="invalid color mode \"-f\": must be one of: never, auto, always"
+```
+
+Give the value after an `=` instead. Helm passes `--color=always`, `--color=never` and `--color=auto` on to helm-diff, which accepts them as well. `HELM_DIFF_COLOR=true` works with any Helm version.
+
+```shell
+helm diff upgrade --color=always -f values.yaml my-release ./chart
+```
+
 ## Commands:
 
 ### local:
@@ -392,7 +407,7 @@ Flags:
   -f, --values valueFiles                        specify values in a YAML file (can specify multiple) (default [])
 
 Global Flags:
-      --color      color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
+      --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
       --no-color   remove colors from the output. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
 ```
 
@@ -510,7 +525,7 @@ Flags:
       --version string                           specify the exact chart version to use. If this is not specified, the latest version is used
 
 Global Flags:
-      --color      color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
+      --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
       --no-color   remove colors from the output. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
 ```
 
@@ -551,7 +566,7 @@ Flags:
   -q, --suppress-secrets                         suppress secrets in the output
 
 Global Flags:
-      --color      color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
+      --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
       --no-color   remove colors from the output. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
 ```
 
@@ -597,7 +612,7 @@ Flags:
   -q, --suppress-secrets                         suppress secrets in the output
 
 Global Flags:
-      --color      color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
+      --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
       --no-color   remove colors from the output. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
 ```
 
@@ -637,7 +652,7 @@ Flags:
   -q, --suppress-secrets                         suppress secrets in the output
 
 Global Flags:
-      --color      color output. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
+      --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
       --no-color   remove colors from the output. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
 ```
 
