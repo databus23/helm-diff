@@ -58,6 +58,7 @@ type generateOptions struct {
 	mergeMode        ThreeWayMergeMode
 	release          string
 	releaseNamespace string
+	serverSideApply  bool
 }
 
 // GenerateOption customizes the behavior of Generate.
@@ -78,6 +79,18 @@ func WithRelease(name, namespace string) GenerateOption {
 	return func(o *generateOptions) {
 		o.release = name
 		o.releaseNamespace = namespace
+	}
+}
+
+// WithServerSideApply tells the three-way merge whether the upgrade applies
+// the release with server-side apply rather than with a client-side patch. The
+// two leave a custom resource the chart did not change in different states: a
+// client-side upgrade sends it no patch at all, while a server-side apply sets
+// every atomic list Helm owns to the manifest's value. It defaults to false,
+// the client-side patch.
+func WithServerSideApply(enabled bool) GenerateOption {
+	return func(o *generateOptions) {
+		o.serverSideApply = enabled
 	}
 }
 
@@ -187,7 +200,7 @@ func Generate(actionConfig *action.Configuration, originalManifest, targetManife
 			target = &withMetadata
 		}
 
-		patch, err := createPatch(originalInfo.Object, currentObj, target)
+		patch, err := createPatch(originalInfo.Object, currentObj, target, options.serverSideApply)
 		if err != nil {
 			return err
 		}
@@ -417,6 +430,14 @@ func (p *resourcePatch) normalize(merged []byte) ([]byte, error) {
 // changing one into another is a change the upgrade makes, so for a JSON merge
 // patch the equivalence is off.
 func (p *resourcePatch) restoreServerPopulatedFields(merged, liveData []byte) ([]byte, error) {
+	coalesceEmpty := p.patchType == types.StrategicMergePatchType
+	return restoreLiveFields(merged, liveData, p.originalData, p.modifiedData, coalesceEmpty)
+}
+
+// restoreLiveFields decodes the four objects, applies restoreMissing and
+// encodes the result: merged gets back every field of live that it lacks and
+// that neither the original nor the modified manifest mentions.
+func restoreLiveFields(merged, liveData, originalData, modifiedData []byte, coalesceEmpty bool) ([]byte, error) {
 	var mergedObj, liveObj, originalObj, modifiedObj interface{}
 
 	for _, in := range []struct {
@@ -425,8 +446,8 @@ func (p *resourcePatch) restoreServerPopulatedFields(merged, liveData []byte) ([
 	}{
 		{merged, &mergedObj},
 		{liveData, &liveObj},
-		{p.originalData, &originalObj},
-		{p.modifiedData, &modifiedObj},
+		{originalData, &originalObj},
+		{modifiedData, &modifiedObj},
 	} {
 		if len(in.data) == 0 {
 			continue
@@ -436,7 +457,6 @@ func (p *resourcePatch) restoreServerPopulatedFields(merged, liveData []byte) ([
 		}
 	}
 
-	coalesceEmpty := p.patchType == types.StrategicMergePatchType
 	restored := restoreMissing(mergedObj, liveObj, originalObj, modifiedObj, coalesceEmpty)
 
 	out, err := json.Marshal(restored)
@@ -570,7 +590,7 @@ func isPatchNotAllowed(err error) bool {
 	return apierrors.IsForbidden(err) || apierrors.IsMethodNotSupported(err)
 }
 
-func createPatch(originalObj, currentObj runtime.Object, target *resource.Info) (*resourcePatch, error) {
+func createPatch(originalObj, currentObj runtime.Object, target *resource.Info, serverSideApply bool) (*resourcePatch, error) {
 	oldData, err := json.Marshal(originalObj)
 	if err != nil {
 		return nil, fmt.Errorf("serializing original configuration: %w", err)
@@ -672,6 +692,21 @@ func createPatch(originalObj, currentObj runtime.Object, target *resource.Info) 
 		desiredData, err := jsonpatch.MergePatch(cleanedCurrentData, desiredPatch)
 		if err != nil {
 			return nil, fmt.Errorf("building desired state: %w", err)
+		}
+		// A merge patch keeps the live-only fields of a map but replaces a list
+		// whole, so the desired state has lost every field the live list
+		// elements carry that the manifest does not render. A client-side
+		// upgrade sends this object no patch, so those fields stay: copy them
+		// back where neither manifest mentions them, the rule the local merge
+		// applies to the patched object. Without this the dry-run patch carries
+		// the manifest's list and reports their removal on every diff (#1117).
+		// A server-side upgrade does set an atomic list Helm owns to the
+		// manifest's value, so there the removal is real and is left in.
+		if !serverSideApply {
+			desiredData, err = restoreLiveFields(desiredData, cleanedCurrentData, cleanedOldData, cleanedNewData, false)
+			if err != nil {
+				return nil, fmt.Errorf("keeping live fields in the desired state: %w", err)
+			}
 		}
 		patch.data, err = jsonpatch.CreateMergePatch(cleanedCurrentData, desiredData)
 		if err != nil {

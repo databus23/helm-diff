@@ -10,7 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v4/pkg/action"
 	"helm.sh/helm/v4/pkg/kube"
+	rcommon "helm.sh/helm/v4/pkg/release/common"
+	releasev1 "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -727,4 +733,52 @@ func TestCheckOwnershipSkipsHooks(t *testing.T) {
 	if _, ok := currentSpecs[unmanagedKey]; !ok || len(currentSpecs) != 1 {
 		t.Errorf("expected only %q in the current specs, got %v", unmanagedKey, currentSpecs)
 	}
+}
+
+// The three-way merge has to know whether the upgrade applies client-side or
+// server-side, because the two leave a custom resource the chart did not
+// change in different states (#1117). This is Helm 4's own resolution of
+// --server-side.
+func TestUpgradeAppliesServerSide(t *testing.T) {
+	cases := []struct {
+		name        string
+		isHelmV4    bool
+		serverSide  string
+		newInstall  bool
+		applyMethod string
+		want        bool
+	}{
+		{name: "helm 3 never applies server-side", isHelmV4: false, serverSide: envTrue, want: false},
+		{name: "true is taken as given", isHelmV4: true, serverSide: envTrue, applyMethod: "csa", want: true},
+		{name: "false is taken as given", isHelmV4: true, serverSide: envFalse, applyMethod: "ssa", want: false},
+		{name: "auto keeps a server-side release server-side", isHelmV4: true, serverSide: serverSideAuto, applyMethod: "ssa", want: true},
+		{name: "auto keeps a client-side release client-side", isHelmV4: true, serverSide: serverSideAuto, applyMethod: "csa", want: false},
+		{name: "auto treats a release Helm 3 wrote as client-side", isHelmV4: true, serverSide: serverSideAuto, applyMethod: "", want: false},
+		{name: "auto installs a new release server-side", isHelmV4: true, serverSide: serverSideAuto, newInstall: true, want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, upgradeAppliesServerSide(tc.isHelmV4, tc.serverSide, tc.newInstall, tc.applyMethod))
+		})
+	}
+}
+
+func TestLastApplyMethod(t *testing.T) {
+	cfg := &action.Configuration{Releases: storage.Init(driver.NewMemory())}
+	for version, method := range []string{"csa", "ssa"} {
+		require.NoError(t, cfg.Releases.Create(&releasev1.Release{
+			Name:        "demo",
+			Namespace:   "default",
+			Version:     version + 1,
+			Info:        &releasev1.Info{Status: rcommon.StatusDeployed},
+			ApplyMethod: method,
+		}))
+	}
+
+	got, err := lastApplyMethod(cfg, "demo")
+	require.NoError(t, err)
+	require.Equal(t, "ssa", got, "the method of the newest revision decides")
+
+	_, err = lastApplyMethod(cfg, "missing")
+	require.Error(t, err)
 }

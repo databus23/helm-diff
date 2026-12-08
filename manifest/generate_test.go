@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,7 +64,7 @@ func TestCreatePatchApplyLocally_Strategic(t *testing.T) {
 	live := deployment(1, "nginx:1.0", nil)
 	live.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "INJECTED", Value: "yes"}}
 
-	patch, err := createPatch(original, live, infoFor(t, target, gvk))
+	patch, err := createPatch(original, live, infoFor(t, target, gvk), false)
 	require.NoError(t, err)
 	require.Equal(t, types.StrategicMergePatchType, patch.patchType)
 	require.NotNil(t, patch.patchMeta)
@@ -97,7 +98,7 @@ func TestCreatePatchApplyLocally_StrategicRemoval(t *testing.T) {
 	target := deployment(1, "nginx:1.0", map[string]string{"keep": "me"})
 	live := deployment(1, "nginx:1.0", map[string]string{"keep": "me", "drop": "me"})
 
-	patch, err := createPatch(original, live, infoFor(t, target, gvk))
+	patch, err := createPatch(original, live, infoFor(t, target, gvk), false)
 	require.NoError(t, err)
 
 	liveJSON, err := yaml.Marshal(live)
@@ -149,7 +150,7 @@ data: {foo: bar}
 	target, err := withReleaseMetadata(fromYAML(t, chart), "rel", "default")
 	require.NoError(t, err)
 
-	patch, err := createPatch(fromYAML(t, chart), live, infoFor(t, target, corev1.SchemeGroupVersion.WithKind("ConfigMap")))
+	patch, err := createPatch(fromYAML(t, chart), live, infoFor(t, target, corev1.SchemeGroupVersion.WithKind("ConfigMap")), false)
 	require.NoError(t, err)
 
 	liveJSON, err := live.MarshalJSON()
@@ -188,7 +189,7 @@ func TestCreatePatchApplyLocally_Unstructured(t *testing.T) {
 	live := newWidget("small")
 	require.NoError(t, unstructured.SetNestedField(live.Object, "set-by-the-cluster", "spec", "extra"))
 
-	patch, err := createPatch(original, live, infoFor(t, target, gvk))
+	patch, err := createPatch(original, live, infoFor(t, target, gvk), false)
 	require.NoError(t, err)
 	require.Equal(t, types.MergePatchType, patch.patchType)
 
@@ -248,7 +249,7 @@ func applyLocally(t *testing.T, original, live, target string) map[string]interf
 	liveObj := fromYAML(t, live)
 	gvk := targetObj.GroupVersionKind()
 
-	patch, err := createPatch(fromYAML(t, original), liveObj, infoFor(t, targetObj, gvk))
+	patch, err := createPatch(fromYAML(t, original), liveObj, infoFor(t, targetObj, gvk), false)
 	require.NoError(t, err)
 
 	liveJSON, err := liveObj.MarshalJSON()
@@ -933,6 +934,96 @@ spec:
 	})
 }
 
+// crPatch builds the three-way merge patch for a custom resource and decodes
+// it. It returns nil when the patch is empty, i.e. when the dry-run sends the
+// API server nothing to change.
+func crPatch(t *testing.T, original, live, target string, serverSideApply bool) map[string]interface{} {
+	t.Helper()
+
+	targetObj := fromYAML(t, target)
+	patch, err := createPatch(fromYAML(t, original), fromYAML(t, live), infoFor(t, targetObj, targetObj.GroupVersionKind()), serverSideApply)
+	require.NoError(t, err)
+	require.Equal(t, types.MergePatchType, patch.patchType)
+	if isPatchEmpty(patch.data) {
+		return nil
+	}
+
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(patch.data, &got))
+	return got
+}
+
+// A client-side upgrade sends a custom resource the chart did not change no
+// patch, so it keeps every field its list elements carry beyond the manifest.
+// The patch the three-way merge dry-runs against the API server must leave
+// such a list alone too, or the server's answer drops those fields and the
+// diff reports their removal on every run (#1117). The local merge restores
+// them afterwards, but the server dry-run answer is used as it is.
+func TestCreatePatch_KeepsLiveFieldsInCustomResourceListsTheChartLeavesAlone(t *testing.T) {
+	externalSecret := func(remoteRefExtra, targetExtra, refreshInterval string) string {
+		return fmt.Sprintf(`
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: api-server-secret, namespace: default}
+spec:
+  data:
+  - {secretKey: username, remoteRef: {key: api.username%[1]s}}
+  - {secretKey: password, remoteRef: {key: api.password%[1]s}}
+  refreshInterval: %[3]s
+  target: {name: api-server-secret%[2]s}
+`, remoteRefExtra, targetExtra, refreshInterval)
+	}
+	// The fields the cluster carries and the chart never renders: inside the
+	// list elements, and in the target map, where the merge patch keeps them.
+	liveOnly := ", conversionStrategy: Default, decodingStrategy: None, metadataPolicy: None, nullBytePolicy: Ignore"
+	liveTarget := ", creationPolicy: Owner, deletionPolicy: Retain"
+	chart := externalSecret("", "", "300s")
+	live := externalSecret(liveOnly, liveTarget, "300s")
+
+	t.Run("live-only fields inside list elements are not a change", func(t *testing.T) {
+		assert.Nil(t, crPatch(t, chart, live, chart, false))
+	})
+
+	t.Run("a scalar the cluster spells differently is still reported, and alone", func(t *testing.T) {
+		got := crPatch(t, chart, externalSecret(liveOnly, liveTarget, "5m0s"), chart, false)
+		assert.Equal(t, map[string]interface{}{"spec": map[string]interface{}{"refreshInterval": "300s"}}, got)
+	})
+
+	t.Run("drift on a field the chart sets inside a list element is still reported", func(t *testing.T) {
+		drifted := strings.Replace(live, "key: api.username", "key: edited.username", 1)
+		got := crPatch(t, chart, drifted, chart, false)
+		data, found := nested(t, got, "spec", "data")
+		require.True(t, found, "the edited key must be reported")
+		first := data.([]interface{})[0].(map[string]interface{})["remoteRef"].(map[string]interface{})
+		assert.Equal(t, "api.username", first["key"], "the chart-owned value must win over the drifted one")
+		assert.Equal(t, "Default", first["conversionStrategy"], "a live-only field next to the drift is kept, so only the drift is reported")
+	})
+
+	t.Run("a null the chart renders inside a list element leaves the live value alone", func(t *testing.T) {
+		unset := strings.Replace(chart, "remoteRef: {key: api.username}", "remoteRef: {key: api.username, metadataPolicy: null}", 1)
+		assert.Nil(t, crPatch(t, unset, live, unset, false))
+	})
+
+	t.Run("a list the cluster has drifted in length is left to the patch", func(t *testing.T) {
+		longer := strings.Replace(live, "  refreshInterval:", "  - {secretKey: token, remoteRef: {key: api.token}}\n  refreshInterval:", 1)
+		got := crPatch(t, chart, longer, chart, false)
+		data, found := nested(t, got, "spec", "data")
+		require.True(t, found, "the element somebody added by hand is reported as removed")
+		assert.Len(t, data, 2)
+	})
+
+	// A server-side upgrade applies the whole manifest, and server-side apply
+	// sets an atomic list it owns to the applied value, so there the fields do
+	// go away and their removal is the right prediction.
+	t.Run("a server-side upgrade replaces the list, so the removal is reported", func(t *testing.T) {
+		got := crPatch(t, chart, live, chart, true)
+		data, found := nested(t, got, "spec", "data")
+		require.True(t, found)
+		first := data.([]interface{})[0].(map[string]interface{})["remoteRef"].(map[string]interface{})
+		assert.Equal(t, map[string]interface{}{"key": "api.username"}, first)
+	})
+}
+
 // A Forbidden that RBAC did not produce - an admission webhook or a quota
 // controller refusing an authorized request - is the upgrade's own outcome and
 // must not be worked around locally.
@@ -1012,12 +1103,13 @@ func TestClientSideFallbackAlwaysFallsBackOnMethodNotAllowed(t *testing.T) {
 // manual changes to CRs were not being detected.
 func TestCreatePatchForUnstructured(t *testing.T) {
 	tests := []struct {
-		name           string
-		original       runtime.Object
-		current        runtime.Object
-		target         *resource.Info
-		expectedChange bool
-		description    string
+		name            string
+		original        runtime.Object
+		current         runtime.Object
+		target          *resource.Info
+		serverSideApply bool
+		expectedChange  bool
+		description     string
 	}{
 		{
 			name: "CR with manual annotation in current (chart doesn't change anything)",
@@ -1406,7 +1498,7 @@ func TestCreatePatchForUnstructured(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			patch, err := createPatch(tt.original, tt.current, tt.target)
+			patch, err := createPatch(tt.original, tt.current, tt.target, tt.serverSideApply)
 			require.NoError(t, err, "createPatch should not return an error")
 			require.Equal(t, types.MergePatchType, patch.patchType, "patch type should be MergePatchType for unstructured objects")
 
@@ -1516,7 +1608,7 @@ func TestCreatePatchForCRD(t *testing.T) {
 		Object: targetCRD,
 	}
 
-	patch, err := createPatch(originalCRD, currentCRD, target)
+	patch, err := createPatch(originalCRD, currentCRD, target, false)
 	require.NoError(t, err, "createPatch should not return an error for CRD")
 	require.Equal(t, types.MergePatchType, patch.patchType, "patch type should be MergePatchType for CRD objects")
 
