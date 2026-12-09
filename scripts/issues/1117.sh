@@ -34,27 +34,6 @@ source "$(dirname "$0")/lib.sh"
 
 kubectl create namespace "$NS" 2>/dev/null || true
 
-# expect_exit <scenario> <expected exit code> <helm diff args...> fails the
-# test unless helm diff --detailed-exitcode exits with the expected code.
-expect_exit() {
-  local scenario="$1" want="$2"; shift 2
-  local out="$WORK/${scenario// /_}.out"
-  echo ""
-  echo "===== helm diff $* [$scenario] ====="
-  set +e
-  helm diff upgrade --detailed-exitcode "$@" > "$out" 2>&1
-  local rc="$?"
-  set -e
-  strip_ansi < "$out"
-  echo "----- exit code: $rc -----"
-  if [ "$rc" -ne "$want" ]; then
-    echo "FAIL: scenario [$scenario] exited $rc, want $want"
-    FAIL=1
-  else
-    echo "OK: scenario [$scenario] exited $want"
-  fi
-}
-
 # crd default|none applies the Widget CRD: "default" has the API server default
 # the list entries' mode and the map's size, "none" defaults nothing.
 crd() {
@@ -105,13 +84,21 @@ mode_of() {
 }
 
 # Helm 4 installs server-side unless told otherwise; Helm 3 has no
-# server-side apply.
-CLIENT_SIDE=()
+# server-side apply and no --server-side flag.
 HELM4=false
 if helm version --template '{{.Version}}' | grep -q '^v4\.'; then
-  CLIENT_SIDE=(--server-side=false)
   HELM4=true
 fi
+
+# client_side_upgrade <helm upgrade args...> upgrades the release the way
+# Helm 3 does, with a client-side apply.
+client_side_upgrade() {
+  if [ "$HELM4" = true ]; then
+    helm upgrade "$@" --server-side=false
+  else
+    helm upgrade "$@"
+  fi
+}
 
 chart "$WORK/chart" "apiVersion: issue${ISSUE}.example.com/v1
 kind: Widget
@@ -126,8 +113,8 @@ spec:
 "
 
 crd default
-helm upgrade -i demo "$WORK/chart" -n "$NS" "${CLIENT_SIDE[@]}" >/dev/null
-helm upgrade -i demo-drift "$WORK/chart" -n "$NS" "${CLIENT_SIDE[@]}" >/dev/null
+client_side_upgrade -i demo "$WORK/chart" -n "$NS" >/dev/null
+client_side_upgrade -i demo-drift "$WORK/chart" -n "$NS" >/dev/null
 if [ "$HELM4" = true ]; then
   helm upgrade -i demo-ssa "$WORK/chart" -n "$NS" --server-side=true >/dev/null
 fi
@@ -163,7 +150,7 @@ fi
 # The client-side upgrade itself keeps the fields; this is the behavior the
 # diffs above must agree with.
 ###############################################################################
-helm upgrade demo "$WORK/chart" -n "$NS" "${CLIENT_SIDE[@]}" >/dev/null
+client_side_upgrade demo "$WORK/chart" -n "$NS" >/dev/null
 if [ "$(mode_of demo)" != "Default Default" ]; then
   echo "FAIL: the client-side helm upgrade removed the list entries' mode; the premise of this test is wrong"
   FAIL=1
@@ -174,6 +161,9 @@ fi
 ###############################################################################
 if [ "$HELM4" = true ]; then
   expect_exit "E three-way server-side" 2 demo-ssa "$WORK/chart" -n "$NS" --three-way-merge
+  # The local merge of the client mode must come to the same object as the
+  # dry-run: there the list is Helm's, so its live-only fields are gone.
+  expect_exit "E three-way server-side client" 2 demo-ssa "$WORK/chart" -n "$NS" --three-way-merge --three-way-merge-mode client
   helm upgrade demo-ssa "$WORK/chart" -n "$NS" >/dev/null
   if [ -n "$(mode_of demo-ssa)" ]; then
     echo "FAIL: the server-side helm upgrade kept the list entries' mode; the premise of this test is wrong"
