@@ -86,8 +86,9 @@ func WithRelease(name, namespace string) GenerateOption {
 // the release with server-side apply rather than with a client-side patch. The
 // two leave a custom resource the chart did not change in different states: a
 // client-side upgrade sends it no patch at all, while a server-side apply sets
-// every atomic list Helm owns to the manifest's value. It defaults to false,
-// the client-side patch.
+// every atomic list Helm owns to the manifest's value. The option only shapes
+// the patch that is dry-run against the API server; the local merge is the
+// same either way. It defaults to false, the client-side patch.
 func WithServerSideApply(enabled bool) GenerateOption {
 	return func(o *generateOptions) {
 		o.serverSideApply = enabled
@@ -337,11 +338,6 @@ type resourcePatch struct {
 	// release, the two inputs that tell which fields a chart actually asks for.
 	originalData []byte
 	modifiedData []byte
-	// serverSideApply is set for a custom resource the upgrade applies with
-	// server-side apply. The local merge then leaves the list elements the
-	// live-only fields it would otherwise copy back, the same as the patch sent
-	// to the dry-run; see restorePolicy.keepLiveLists.
-	serverSideApply bool
 }
 
 // apply merges the patch into the live object without contacting the API
@@ -434,30 +430,23 @@ func (p *resourcePatch) normalize(merged []byte) ([]byte, error) {
 // value. A custom resource is stored as JSON and keeps the three apart: a chart
 // changing one into another is a change the upgrade makes, so for a JSON merge
 // patch the equivalence is off.
+//
+// How the upgrade applies the release makes no difference here. A server-side
+// apply does replace an atomic list Helm owns, but it is followed by the same
+// defaulting, and seen from here a field the CRD is about to default straight
+// back looks exactly like one that is really going away: both are fields
+// neither manifest mentions. The first is the everyday case, so the fields are
+// copied back for a server-side release too. Dropping them instead reports the
+// removal of every CRD default inside a list, on every diff.
 func (p *resourcePatch) restoreServerPopulatedFields(merged, liveData []byte) ([]byte, error) {
-	return restoreLiveFields(merged, liveData, p.originalData, p.modifiedData, restorePolicy{
-		coalesceEmpty: p.patchType == types.StrategicMergePatchType,
-		keepLiveLists: !p.serverSideApply,
-	})
-}
-
-// restorePolicy selects which live values the patched object gets back.
-type restorePolicy struct {
-	// coalesceEmpty reads `null`, `[]` and `{}` as the same value, which only
-	// holds for objects the API server stores as protobuf.
-	coalesceEmpty bool
-	// keepLiveLists copies the fields the live list elements carry beyond the
-	// manifests back into the patched object. A server-side apply sets every
-	// atomic list Helm owns to the manifest's value, so for a custom resource
-	// applied that way they must stay out: the local merge must report their
-	// removal just as the dry-run does.
-	keepLiveLists bool
+	coalesceEmpty := p.patchType == types.StrategicMergePatchType
+	return restoreLiveFields(merged, liveData, p.originalData, p.modifiedData, coalesceEmpty)
 }
 
 // restoreLiveFields decodes the four objects, applies restoreMissing and
 // encodes the result: merged gets back every field of live that it lacks and
 // that neither the original nor the modified manifest mentions.
-func restoreLiveFields(merged, liveData, originalData, modifiedData []byte, policy restorePolicy) ([]byte, error) {
+func restoreLiveFields(merged, liveData, originalData, modifiedData []byte, coalesceEmpty bool) ([]byte, error) {
 	var mergedObj, liveObj, originalObj, modifiedObj interface{}
 
 	for _, in := range []struct {
@@ -477,7 +466,7 @@ func restoreLiveFields(merged, liveData, originalData, modifiedData []byte, poli
 		}
 	}
 
-	restored := restoreMissing(mergedObj, liveObj, originalObj, modifiedObj, policy)
+	restored := restoreMissing(mergedObj, liveObj, originalObj, modifiedObj, coalesceEmpty)
 
 	out, err := json.Marshal(restored)
 	if err != nil {
@@ -507,7 +496,7 @@ func isEmpty(v interface{}) bool {
 // has, so a field the chart does specify keeps whatever the patch made of it.
 // coalesceEmpty reads `null`, `[]` and `{}` as the same value, which only holds
 // for objects the API server stores as protobuf.
-func restoreMissing(merged, live, original, modified interface{}, policy restorePolicy) interface{} {
+func restoreMissing(merged, live, original, modified interface{}, coalesceEmpty bool) interface{} {
 	switch live := live.(type) {
 	case map[string]interface{}:
 		mergedMap, ok := merged.(map[string]interface{})
@@ -519,7 +508,7 @@ func restoreMissing(merged, live, original, modified interface{}, policy restore
 
 		for key, liveValue := range live {
 			mergedValue, inMerged := mergedMap[key]
-			if policy.coalesceEmpty && inMerged && isEmpty(mergedValue) && isEmpty(liveValue) {
+			if coalesceEmpty && inMerged && isEmpty(mergedValue) && isEmpty(liveValue) {
 				// Two empty values that differ only in how they are written are
 				// not a change: the API server stores objects as protobuf,
 				// which cannot tell an empty list from an absent one, so a
@@ -541,13 +530,13 @@ func restoreMissing(merged, live, original, modified interface{}, policy restore
 				}
 				continue
 			}
-			mergedMap[key] = restoreMissing(mergedValue, liveValue, originalMap[key], modifiedMap[key], policy)
+			mergedMap[key] = restoreMissing(mergedValue, liveValue, originalMap[key], modifiedMap[key], coalesceEmpty)
 		}
 		return mergedMap
 
 	case []interface{}:
 		mergedList, ok := merged.([]interface{})
-		if !ok || len(mergedList) != len(live) || !policy.keepLiveLists {
+		if !ok || len(mergedList) != len(live) {
 			return merged
 		}
 		// Elements are paired by position, which is only sound as long as the
@@ -561,7 +550,7 @@ func restoreMissing(merged, live, original, modified interface{}, policy restore
 		}
 
 		for i := range mergedList {
-			mergedList[i] = restoreMissing(mergedList[i], live[i], originalList[i], modifiedList[i], policy)
+			mergedList[i] = restoreMissing(mergedList[i], live[i], originalList[i], modifiedList[i], coalesceEmpty)
 		}
 		return mergedList
 
@@ -655,10 +644,6 @@ func createPatch(originalObj, currentObj runtime.Object, target *resource.Info, 
 		// 4. If chart changed (old != new), return step 3's patch
 		// 5. If chart unchanged (old == new), build desired state by applying new onto current
 		//    (preserving live-only fields), then diff current -> desired to detect drift
-		// A server-side upgrade replaces the atomic lists Helm owns, so the
-		// live-only fields of list elements must stay out of the desired state
-		// below and, by the same rule, out of the object the local merge builds.
-		patch.serverSideApply = serverSideApply
 
 		// Clean metadata fields that shouldn't be compared (they're server-managed)
 		// This prevents "resourceVersion: Invalid value: 0" errors when dry-running patches
@@ -724,11 +709,17 @@ func createPatch(originalObj, currentObj runtime.Object, target *resource.Info, 
 		// back where neither manifest mentions them, the rule the local merge
 		// applies to the patched object. Without this the dry-run patch carries
 		// the manifest's list and reports their removal on every diff (#1117).
-		// A server-side upgrade does set an atomic list Helm owns to the
-		// manifest's value, so there the removal is real and is left in.
-		desiredData, err = restoreLiveFields(desiredData, cleanedCurrentData, cleanedOldData, cleanedNewData, restorePolicy{keepLiveLists: !serverSideApply})
-		if err != nil {
-			return nil, fmt.Errorf("keeping live fields in the desired state: %w", err)
+		// For a server-side upgrade the fields stay out of the desired state.
+		// It does set an atomic list Helm owns to the manifest's value, so
+		// there the removal the dry-run reports is real. A list the CRD keys
+		// by one of its fields keeps such fields under server-side apply, and
+		// the patch cannot tell the two kinds apart; only a server-side apply
+		// dry-run could.
+		if !serverSideApply {
+			desiredData, err = restoreLiveFields(desiredData, cleanedCurrentData, cleanedOldData, cleanedNewData, false)
+			if err != nil {
+				return nil, fmt.Errorf("keeping live fields in the desired state: %w", err)
+			}
 		}
 		patch.data, err = jsonpatch.CreateMergePatch(cleanedCurrentData, desiredData)
 		if err != nil {

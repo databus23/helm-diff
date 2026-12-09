@@ -89,10 +89,10 @@ func TestCreatePatchApplyLocally_Strategic(t *testing.T) {
 }
 
 // TestCreatePatchApplyLocally_StrategicServerSideApply asserts that the
-// server-side flag only reaches the JSON merge patch of a custom resource. A
-// built-in kind gets a strategic merge patch either way, and the server applies
-// its defaults after a server-side apply just the same, so the local merge must
-// keep copying back what the live list elements carry beyond the manifests.
+// server-side flag changes nothing for a built-in kind. It only shapes the
+// desired state of a custom resource the chart left unchanged; a built-in kind
+// gets the same strategic merge patch either way, and the local merge keeps
+// copying back what the live list elements carry beyond the manifests.
 func TestCreatePatchApplyLocally_StrategicServerSideApply(t *testing.T) {
 	gvk := appsv1.SchemeGroupVersion.WithKind("Deployment")
 
@@ -1097,16 +1097,18 @@ spec:
 		assert.Equal(t, "Default", first["conversionStrategy"])
 	})
 
-	t.Run("the local merge of a server-side upgrade drops them like the dry-run does", func(t *testing.T) {
-		merged := crLocalMerge(t, chart, live, chart, true)
-		data, found := nested(t, merged, "spec", "data")
-		require.True(t, found)
-		first := data.([]interface{})[0].(map[string]interface{})["remoteRef"].(map[string]interface{})
-		assert.Equal(t, map[string]interface{}{"key": "api.username"}, first)
-		// A map keeps its live-only fields under server-side apply too, as far
-		// as the patch can tell: the dry-run reads the same.
-		target := merged["spec"].(map[string]interface{})["target"].(map[string]interface{})
-		assert.Equal(t, "Owner", target["creationPolicy"])
+	// The dry-run of a server-side upgrade gets these fields back from the API
+	// server whenever the CRD still defaults them, and the local merge has no
+	// way to ask: a default about to be re-applied and a field that is really
+	// going away are both fields neither manifest mentions. It keeps them, as
+	// it does for every other kind of release. Dropping them would report the
+	// removal of every CRD default inside a list, on every diff, which is the
+	// regression #1090 fixed. With the chart unchanged, the merged object is
+	// therefore the live object itself.
+	t.Run("the local merge of a server-side upgrade keeps them as well", func(t *testing.T) {
+		liveJSON, err := json.Marshal(fromYAML(t, live))
+		require.NoError(t, err)
+		assert.Equal(t, decodeJSON(t, liveJSON), crLocalMerge(t, chart, live, chart, true))
 	})
 }
 

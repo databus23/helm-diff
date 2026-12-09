@@ -23,8 +23,11 @@
 #   C. client-side release, --three-way-merge-mode client
 #   D. a field the chart sets inside a list element, edited outside the chart,
 #      is still drift
-#   E. (Helm 4) server-side release: the removal is reported, the upgrade
-#      makes it, and the next diff is clean
+#   E. (Helm 4) server-side release: the dry-run reports the removal, the
+#      upgrade makes it, and the next diff is clean
+#   F. (Helm 4) server-side release under a CRD that still defaults the field:
+#      nothing is reported in any mode, because the API server puts the field
+#      straight back
 
 set -euo pipefail
 
@@ -161,15 +164,49 @@ fi
 ###############################################################################
 if [ "$HELM4" = true ]; then
   expect_exit "E three-way server-side" 2 demo-ssa "$WORK/chart" -n "$NS" --three-way-merge
-  # The local merge of the client mode must come to the same object as the
-  # dry-run: there the list is Helm's, so its live-only fields are gone.
-  expect_exit "E three-way server-side client" 2 demo-ssa "$WORK/chart" -n "$NS" --three-way-merge --three-way-merge-mode client
+  # The local merge keeps the fields here: it cannot tell them from the ones
+  # of variant F. This is the case the README lists as the one where the
+  # client mode is quieter than the truth.
+  expect_exit "E three-way server-side client" 0 demo-ssa "$WORK/chart" -n "$NS" --three-way-merge --three-way-merge-mode client
   helm upgrade demo-ssa "$WORK/chart" -n "$NS" >/dev/null
   if [ -n "$(mode_of demo-ssa)" ]; then
     echo "FAIL: the server-side helm upgrade kept the list entries' mode; the premise of this test is wrong"
     FAIL=1
   fi
   expect_exit "E three-way server-side after upgrade" 0 demo-ssa "$WORK/chart" -n "$NS" --three-way-merge
+fi
+
+###############################################################################
+# Variant F: a server-side release under a CRD that still defaults the field.
+# The upgrade replaces the list and the API server defaults the field straight
+# back, so nothing changes. The dry-run sees that. The local merge of the
+# client mode cannot ask the API server, and must not take the field for one
+# that is going away: that would report the removal of every CRD default
+# inside a list, on every diff.
+###############################################################################
+if [ "$HELM4" = true ]; then
+  crd default
+  # The CRD was already established, so nothing waits for the API server to
+  # serve the schema that defaults again. Ask it until it does.
+  for _ in $(seq 1 30); do
+    if [ "$(helm template probe "$WORK/chart" | kubectl create -n "$NS" --dry-run=server -o jsonpath='{.spec.items[0].mode}' -f - 2>/dev/null)" = "Default" ]; then
+      break
+    fi
+    sleep 1
+  done
+  helm upgrade -i demo-defaulted "$WORK/chart" -n "$NS" --server-side=true >/dev/null
+  if [ "$(mode_of demo-defaulted)" != "Default Default" ]; then
+    echo "FAIL: the CRD did not default the list entries; the premise of this test is wrong"
+    FAIL=1
+  fi
+  expect_exit "F three-way defaulted" 0 demo-defaulted "$WORK/chart" -n "$NS" --three-way-merge
+  expect_exit "F three-way defaulted server" 0 demo-defaulted "$WORK/chart" -n "$NS" --three-way-merge --three-way-merge-mode server
+  expect_exit "F three-way defaulted client" 0 demo-defaulted "$WORK/chart" -n "$NS" --three-way-merge --three-way-merge-mode client
+  helm upgrade demo-defaulted "$WORK/chart" -n "$NS" >/dev/null
+  if [ "$(mode_of demo-defaulted)" != "Default Default" ]; then
+    echo "FAIL: the server-side helm upgrade dropped the defaulted mode; the premise of this test is wrong"
+    FAIL=1
+  fi
 fi
 
 ###############################################################################
