@@ -88,6 +88,41 @@ func TestCreatePatchApplyLocally_Strategic(t *testing.T) {
 		"a field only present in the cluster must survive the local merge")
 }
 
+// TestCreatePatchApplyLocally_StrategicServerSideApply asserts that the
+// server-side flag only reaches the JSON merge patch of a custom resource. A
+// built-in kind gets a strategic merge patch either way, and the server applies
+// its defaults after a server-side apply just the same, so the local merge must
+// keep copying back what the live list elements carry beyond the manifests.
+func TestCreatePatchApplyLocally_StrategicServerSideApply(t *testing.T) {
+	gvk := appsv1.SchemeGroupVersion.WithKind("Deployment")
+
+	original := deployment(1, "nginx:1.0", nil)
+	target := deployment(2, "nginx:2.0", nil)
+	live := deployment(1, "nginx:1.0", nil)
+	live.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "INJECTED", Value: "yes"}}
+
+	patch, err := createPatch(original, live, infoFor(t, target, gvk), true)
+	require.NoError(t, err)
+	require.Equal(t, types.StrategicMergePatchType, patch.patchType)
+
+	liveJSON, err := yaml.Marshal(live)
+	require.NoError(t, err)
+	liveJSON, err = yaml.YAMLToJSON(liveJSON)
+	require.NoError(t, err)
+
+	merged, err := patch.apply(liveJSON)
+	require.NoError(t, err)
+
+	var got appsv1.Deployment
+	require.NoError(t, yaml.Unmarshal(merged, &got))
+
+	assert.Equal(t, "nginx:2.0", got.Spec.Template.Spec.Containers[0].Image)
+	assert.Equal(t,
+		[]corev1.EnvVar{{Name: "INJECTED", Value: "yes"}},
+		got.Spec.Template.Spec.Containers[0].Env,
+		"a field only present in the cluster must survive the local merge")
+}
+
 // TestCreatePatchApplyLocally_StrategicRemoval asserts that a field dropped from
 // the chart is removed by the local merge, which is what distinguishes the
 // three-way merge from a plain two-way merge.
@@ -934,23 +969,52 @@ spec:
 	})
 }
 
-// crPatch builds the three-way merge patch for a custom resource and decodes
-// it. It returns nil when the patch is empty, i.e. when the dry-run sends the
-// API server nothing to change.
-func crPatch(t *testing.T, original, live, target string, serverSideApply bool) map[string]interface{} {
+// crPatchFor builds the three-way merge patch of a custom resource: the JSON
+// merge patch the dry-run sends, or the local merge applies.
+func crPatchFor(t *testing.T, original, live, target string, serverSideApply bool) *resourcePatch {
 	t.Helper()
 
 	targetObj := fromYAML(t, target)
 	patch, err := createPatch(fromYAML(t, original), fromYAML(t, live), infoFor(t, targetObj, targetObj.GroupVersionKind()), serverSideApply)
 	require.NoError(t, err)
 	require.Equal(t, types.MergePatchType, patch.patchType)
+	return patch
+}
+
+// decodeJSON decodes a JSON document into a generic object.
+func decodeJSON(t *testing.T, data []byte) map[string]interface{} {
+	t.Helper()
+
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &got))
+	return got
+}
+
+// crPatch decodes the three-way merge patch of a custom resource. It returns
+// nil when the patch is empty, i.e. when the dry-run sends the API server
+// nothing to change.
+func crPatch(t *testing.T, original, live, target string, serverSideApply bool) map[string]interface{} {
+	t.Helper()
+
+	patch := crPatchFor(t, original, live, target, serverSideApply)
 	if isPatchEmpty(patch.data) {
 		return nil
 	}
+	return decodeJSON(t, patch.data)
+}
 
-	var got map[string]interface{}
-	require.NoError(t, json.Unmarshal(patch.data, &got))
-	return got
+// crLocalMerge applies the three-way merge patch of a custom resource into the
+// live object locally, the way --three-way-merge-mode client does, and decodes
+// the result.
+func crLocalMerge(t *testing.T, original, live, target string, serverSideApply bool) map[string]interface{} {
+	t.Helper()
+
+	patch := crPatchFor(t, original, live, target, serverSideApply)
+	liveJSON, err := json.Marshal(fromYAML(t, live))
+	require.NoError(t, err)
+	merged, err := patch.apply(liveJSON)
+	require.NoError(t, err)
+	return decodeJSON(t, merged)
 }
 
 // A client-side upgrade sends a custom resource the chart did not change no
@@ -1021,6 +1085,28 @@ spec:
 		require.True(t, found)
 		first := data.([]interface{})[0].(map[string]interface{})["remoteRef"].(map[string]interface{})
 		assert.Equal(t, map[string]interface{}{"key": "api.username"}, first)
+	})
+
+	// --three-way-merge-mode client merges the patch locally and then copies
+	// live fields back; it must come to the same object as the dry-run.
+	t.Run("the local merge of a client-side upgrade keeps them too", func(t *testing.T) {
+		merged := crLocalMerge(t, chart, live, chart, false)
+		data, found := nested(t, merged, "spec", "data")
+		require.True(t, found)
+		first := data.([]interface{})[0].(map[string]interface{})["remoteRef"].(map[string]interface{})
+		assert.Equal(t, "Default", first["conversionStrategy"])
+	})
+
+	t.Run("the local merge of a server-side upgrade drops them like the dry-run does", func(t *testing.T) {
+		merged := crLocalMerge(t, chart, live, chart, true)
+		data, found := nested(t, merged, "spec", "data")
+		require.True(t, found)
+		first := data.([]interface{})[0].(map[string]interface{})["remoteRef"].(map[string]interface{})
+		assert.Equal(t, map[string]interface{}{"key": "api.username"}, first)
+		// A map keeps its live-only fields under server-side apply too, as far
+		// as the patch can tell: the dry-run reads the same.
+		target := merged["spec"].(map[string]interface{})["target"].(map[string]interface{})
+		assert.Equal(t, "Owner", target["creationPolicy"])
 	})
 }
 
@@ -1103,13 +1189,12 @@ func TestClientSideFallbackAlwaysFallsBackOnMethodNotAllowed(t *testing.T) {
 // manual changes to CRs were not being detected.
 func TestCreatePatchForUnstructured(t *testing.T) {
 	tests := []struct {
-		name            string
-		original        runtime.Object
-		current         runtime.Object
-		target          *resource.Info
-		serverSideApply bool
-		expectedChange  bool
-		description     string
+		name           string
+		original       runtime.Object
+		current        runtime.Object
+		target         *resource.Info
+		expectedChange bool
+		description    string
 	}{
 		{
 			name: "CR with manual annotation in current (chart doesn't change anything)",
@@ -1498,7 +1583,9 @@ func TestCreatePatchForUnstructured(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			patch, err := createPatch(tt.original, tt.current, tt.target, tt.serverSideApply)
+			// A client-side upgrade: the server-side cases live in
+			// TestCreatePatch_KeepsLiveFieldsInCustomResourceListsTheChartLeavesAlone.
+			patch, err := createPatch(tt.original, tt.current, tt.target, false)
 			require.NoError(t, err, "createPatch should not return an error")
 			require.Equal(t, types.MergePatchType, patch.patchType, "patch type should be MergePatchType for unstructured objects")
 
