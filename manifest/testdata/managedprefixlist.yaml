@@ -1,0 +1,11 @@
+---
+# Source: prefixlist/templates/prefixlist.yaml
+apiVersion: ec2.aws.upbound.io/v1beta1
+kind: ManagedPrefixList
+metadata:
+  name: office
+spec:
+  forProvider:
+    addressFamily: IPv4
+    maxEntries: 5
+    region: eu-west-1
