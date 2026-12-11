@@ -1,10 +1,37 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestRevisionCommand_DetailedExitCodeWithOneRevision(t *testing.T) {
+	latest := `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-config
+  namespace: default
+data:
+  key: latest
+`
+	previous := strings.Replace(latest, "key: latest", "key: previous", 1)
+	setupFakeHelmDual(t, latest, previous)
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})
+
+	err := cmd.Execute()
+	var diffErr Error
+	if !errors.As(err, &diffErr) {
+		t.Fatalf("expected an error with exit code 2, got %v", err)
+	}
+	if diffErr.Code != 2 {
+		t.Errorf("expected exit code 2, got %d", diffErr.Code)
+	}
+}
 
 func TestRevisionCommand_StorageNamespaceFlag(t *testing.T) {
 	cmd := revisionCmd()

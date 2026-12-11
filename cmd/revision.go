@@ -88,6 +88,7 @@ func (d *revision) differentiateHelm3() error {
 	if d.includeTests {
 		excludes = []string{}
 	}
+	var seenAnyChanges bool
 	switch len(d.revisions) {
 	case 1:
 		releaseResponse, err := getRelease(d.release, 0, storageNs, d.kubeContext)
@@ -107,7 +108,7 @@ func (d *revision) differentiateHelm3() error {
 		revisionResponse = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
 		releaseResponse = nil  //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
 
-		diff.Manifests(
+		seenAnyChanges = diff.Manifests(
 			oldSpecs,
 			newSpecs,
 			&d.Options,
@@ -135,21 +136,21 @@ func (d *revision) differentiateHelm3() error {
 		revisionResponse1 = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
 		revisionResponse2 = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
 
-		seenAnyChanges := diff.Manifests(
+		seenAnyChanges = diff.Manifests(
 			oldSpecs,
 			newSpecs,
 			&d.Options,
 			os.Stdout)
 
-		if d.detailedExitCode && seenAnyChanges {
-			return Error{
-				error: errors.New("identified at least one change, exiting with non-zero exit code (detailed-exitcode parameter enabled)"),
-				Code:  2,
-			}
-		}
-
 	default:
 		return errors.New("Invalid Arguments")
+	}
+
+	if d.detailedExitCode && seenAnyChanges {
+		return Error{
+			error: errors.New("identified at least one change, exiting with non-zero exit code (detailed-exitcode parameter enabled)"),
+			Code:  2,
+		}
 	}
 
 	return nil
