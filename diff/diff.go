@@ -113,6 +113,7 @@ func ManifestsOwnership(oldIndex, newIndex map[string]*manifest.MappingResult, n
 	}
 
 	report.print(to)
+	report.printImmutableWarnings(os.Stderr)
 	report.clean()
 	return seenAnyChanges
 }
@@ -143,6 +144,7 @@ func generateReport(oldIndex, newIndex map[string]*manifest.MappingResult, newOw
 
 		if newContent, ok := newIndex[key]; ok {
 			// modified?
+			report.addImmutableWarning(key, oldContent, newContent)
 			doDiff(&report, key, oldContent, newContent, options)
 		} else {
 			possiblyRemoved = append(possiblyRemoved, key)
@@ -183,8 +185,9 @@ func doSuppress(report Report, suppressedOutputLineRegex []string) (Report, erro
 	}
 
 	filteredReport := Report{
-		findRenames:     report.findRenames,
-		diffToolCommand: report.diffToolCommand,
+		findRenames:       report.findRenames,
+		diffToolCommand:   report.diffToolCommand,
+		immutableWarnings: report.immutableWarnings,
 	}
 	filteredReport.format = report.format
 	filteredReport.Entries = []ReportEntry{}
