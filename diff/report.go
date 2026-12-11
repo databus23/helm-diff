@@ -29,6 +29,10 @@ type Report struct {
 	// when the built-in renderers are in use. Printing never re-reads the
 	// process environment.
 	diffToolCommand string
+	// immutableWarnings name the resources whose change touches a field that
+	// Kubernetes does not allow to change; they are printed to stderr so that
+	// the selected output format stays as it is.
+	immutableWarnings []string
 }
 
 // ReportEntry to store changes between releases

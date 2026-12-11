@@ -340,6 +340,16 @@ rules:
 
 A kind that is missing from the role makes the diff fail on that resource, so the set has to cover everything the chart renders — including the kinds it only renders under some values.
 
+### Immutable field changes
+
+Kubernetes does not allow some fields of an existing object to change, for example the `spec.selector` of a Deployment or the `volumeClaimTemplates` of a StatefulSet. An upgrade that changes one fails, and the object has to be deleted and recreated. helm-diff prints a warning on stderr for each resource where that happens:
+
+```console
+Warning: default, web, Deployment (apps) changes immutable field(s) spec.selector: Kubernetes rejects this change on an existing resource, it has to be deleted and recreated
+```
+
+The diff itself and the exit code do not change, so scripts that read `--output json` or `--output structured` see the same output as before. The fields checked are the ones Kubernetes always rejects: `spec.selector` of Deployments, ReplicaSets and DaemonSets; `spec.selector`, `spec.serviceName`, `spec.volumeClaimTemplates` and `spec.podManagementPolicy` of StatefulSets; and `spec.selector`, `spec.template`, `spec.completionMode`, `spec.podFailurePolicy`, `spec.backoffLimitPerIndex`, `spec.managedBy` and `spec.successPolicy` of Jobs. Fields whose rule depends on other values, such as a Service `clusterIP`, are not checked. With `--three-way-merge` in `server` or `auto` mode (the default) the API server's dry-run rejects such a change itself, so the diff stops with that error instead.
+
 ### Colors with Helm 4
 
 Helm 4 has a global `--color` flag of its own that takes a value (`never`, `auto` or `always`), and it reads that flag before it starts the plugin. A bare `--color` followed by another argument is therefore read by Helm as `--color <argument>` and rejected:
