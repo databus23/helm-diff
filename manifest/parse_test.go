@@ -211,6 +211,30 @@ func TestSecretList(t *testing.T) {
 	)
 }
 
+func TestCustomResourceKindEndingInList(t *testing.T) {
+	spec, err := os.ReadFile("testdata/managedprefixlist.yaml")
+	require.NoError(t, err)
+
+	require.Equal(t,
+		[]string{"default, office, ManagedPrefixList (ec2.aws.upbound.io)"},
+		foundObjects(Parse(spec, "default", false)),
+	)
+}
+
+func TestListWithNullItems(t *testing.T) {
+	spec := []byte(`---
+# Source: prometheus-operator/templates/prometheus/additionalPrometheusRules.yaml
+apiVersion: v1
+kind: List
+items:
+`)
+
+	require.Equal(t,
+		[]string{},
+		foundObjects(Parse(spec, "default", false)),
+	)
+}
+
 func TestEmpty(t *testing.T) {
 	spec, err := os.ReadFile("testdata/empty.yaml")
 	require.NoError(t, err)
@@ -252,6 +276,13 @@ func TestParseObject(t *testing.T) {
 			releaseName: "testNS, nginx, Pod (v1)",
 			kind:        "Pod",
 			oldRelease:  "oldNS/oldReleaseName",
+		},
+		{
+			name:        "custom resource kind ending in List",
+			filename:    "testdata/managedprefixlist.yaml",
+			releaseName: "testNS, office, ManagedPrefixList (ec2.aws.upbound.io)",
+			kind:        "ManagedPrefixList",
+			oldRelease:  "",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

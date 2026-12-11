@@ -259,7 +259,7 @@ func parseContent(content []byte, defaultNamespace string, normalizeManifests bo
 		return nil, nil
 	}
 
-	if strings.HasSuffix(parsedMetadata.Kind, "List") {
+	if strings.HasSuffix(parsedMetadata.Kind, "List") && hasItems(content) {
 		type ListV1 struct {
 			Items []yaml.MapSlice `yaml:"items"`
 		}
@@ -320,6 +320,18 @@ func parseContent(content []byte, defaultNamespace string, normalizeManifests bo
 			ResourcePolicy: parsedMetadata.Metadata.Annotations[resourcePolicyAnnotation],
 		},
 	}, nil
+}
+
+// hasItems reports whether the document has a top-level items field. Like the
+// Kubernetes decoders, only such a document is read as a list: a custom
+// resource whose kind merely ends in "List" is a single object.
+func hasItems(content []byte) bool {
+	var doc map[interface{}]interface{}
+	if err := yaml.Unmarshal(content, &doc); err != nil {
+		return false
+	}
+	_, ok := doc["items"]
+	return ok
 }
 
 func normalizeContent(content []byte) ([]byte, error) {
