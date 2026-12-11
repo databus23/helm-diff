@@ -337,8 +337,10 @@ func printStructuredReport(r *Report, to io.Writer) {
 
 // report with template output will only have access to ReportTemplateSpec.
 // This function reverts parsedMetadata.String()
+// The name is not limited to DNS subdomain characters: RBAC objects, for
+// example, may be named system:auth-delegator.
 func (t *ReportTemplateSpec) loadFromKey(key string) error {
-	pattern := regexp.MustCompile(`(?P<namespace>[a-z0-9-]+), (?P<name>[a-z0-9.-]+), (?P<kind>\w+) \((?P<api>[^)]+)\)`)
+	pattern := regexp.MustCompile(`(?P<namespace>[a-z0-9-]+), (?P<name>[^,]+), (?P<kind>\w+) \((?P<api>[^)]+)\)`)
 	matches := pattern.FindStringSubmatch(key)
 	if len(matches) > 1 {
 		t.Namespace = matches[1]

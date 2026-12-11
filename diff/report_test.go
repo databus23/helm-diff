@@ -29,6 +29,18 @@ func TestLoadFromKey(t *testing.T) {
 			Kind:      "Certificate",
 			API:       "cert-manager.io/v1",
 		},
+		"default, kyverno:admission-controller, ClusterRole (rbac.authorization.k8s.io)": {
+			Namespace: "default",
+			Name:      "kyverno:admission-controller",
+			Kind:      "ClusterRole",
+			API:       "rbac.authorization.k8s.io",
+		},
+		"default, system:auth-delegator, ClusterRoleBinding (rbac.authorization.k8s.io)": {
+			Namespace: "default",
+			Name:      "system:auth-delegator",
+			Kind:      "ClusterRoleBinding",
+			API:       "rbac.authorization.k8s.io",
+		},
 	}
 
 	for key, expectedTemplateSpec := range keyToReportTemplateSpec {
