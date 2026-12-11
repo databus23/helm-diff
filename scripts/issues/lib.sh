@@ -90,6 +90,28 @@ run_diff() {
   fi
 }
 
+# expect_exit <scenario> <expected exit code> <helm diff args...> prints the
+# diff output and fails the test unless helm diff --detailed-exitcode exits
+# with the expected code.
+expect_exit() {
+  local scenario="$1" want="$2"; shift 2
+  local out="$WORK/${scenario// /_}.out"
+  echo ""
+  echo "===== helm diff $* [$scenario] ====="
+  set +e
+  helm diff upgrade --detailed-exitcode "$@" > "$out" 2>&1
+  local rc="$?"
+  set -e
+  strip_ansi < "$out"
+  echo "----- exit code: $rc -----"
+  if [ "$rc" -ne "$want" ]; then
+    echo "FAIL: scenario [$scenario] exited $rc, want $want"
+    FAIL=1
+  else
+    echo "OK: scenario [$scenario] exited $want"
+  fi
+}
+
 # chart <dir> <template-content> writes a minimal chart with a single
 # templates/res.yaml rendered from the given content.
 chart() {

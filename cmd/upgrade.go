@@ -15,6 +15,7 @@ import (
 	"helm.sh/helm/v4/pkg/action"
 	"helm.sh/helm/v4/pkg/cli"
 	"helm.sh/helm/v4/pkg/kube"
+	helmrelease "helm.sh/helm/v4/pkg/release"
 	releasev1 "helm.sh/helm/v4/pkg/release/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -376,9 +377,18 @@ func (d *diffCmd) runHelm3() error {
 	}
 
 	if d.threeWayMerge {
+		isHelmV4, _ := isHelmVersionGreaterThanEqual(helmV4Version)
+		var applyMethod string
+		if isHelmV4 && d.serverSide == serverSideAuto && !newInstall {
+			var lookupErr error
+			if applyMethod, lookupErr = lastApplyMethod(actionConfig, d.release); lookupErr != nil {
+				fmt.Fprintf(os.Stderr, "Could not read how release %s was applied, assuming a client-side upgrade: %v\n", d.release, lookupErr)
+			}
+		}
 		releaseManifest, installManifest, err = manifest.Generate(actionConfig, releaseManifest, installManifest,
 			manifest.WithThreeWayMergeMode(manifest.ThreeWayMergeMode(d.threeWayMergeMode)),
-			manifest.WithRelease(d.release, releaseNs))
+			manifest.WithRelease(d.release, releaseNs),
+			manifest.WithServerSideApply(upgradeAppliesServerSide(isHelmV4, d.serverSide, newInstall, applyMethod)))
 		if err != nil {
 			return fmt.Errorf("unable to generate manifests: %w", err)
 		}
@@ -431,6 +441,42 @@ func (d *diffCmd) runHelm3() error {
 	}
 
 	return nil
+}
+
+// upgradeAppliesServerSide reports whether `helm upgrade` applies the release
+// with server-side apply, resolving --server-side the way Helm 4 does: "true"
+// and "false" are taken as given, and "auto" keeps the method the last
+// revision was applied with (lastApplyMethod). A release that is not installed
+// yet is installed server-side unless told otherwise. Helm 3 has no
+// server-side apply.
+func upgradeAppliesServerSide(isHelmV4 bool, serverSide string, newInstall bool, lastApplyMethod string) bool {
+	if !isHelmV4 {
+		return false
+	}
+	switch {
+	case serverSide == envTrue:
+		return true
+	case serverSide == envFalse:
+		return false
+	case newInstall:
+		return true
+	default:
+		return lastApplyMethod == string(releasev1.ApplyMethodServerSideApply)
+	}
+}
+
+// lastApplyMethod returns how the last revision of the release was applied:
+// "ssa", "csa", or "" for a revision Helm 3 wrote, which is client-side.
+func lastApplyMethod(cfg *action.Configuration, name string) (string, error) {
+	last, err := cfg.Releases.Last(name)
+	if err != nil {
+		return "", err
+	}
+	accessor, err := helmrelease.NewAccessor(last)
+	if err != nil {
+		return "", err
+	}
+	return accessor.ApplyMethod(), nil
 }
 
 func checkOwnership(d *diffCmd, resources kube.ResourceList, currentSpecs map[string]*manifest.MappingResult) (map[string]diff.OwnershipDiff, error) {
