@@ -59,6 +59,7 @@ type generateOptions struct {
 	release          string
 	releaseNamespace string
 	serverSideApply  bool
+	applyDryRun      *applyDryRun
 }
 
 // GenerateOption customizes the behavior of Generate.
@@ -92,6 +93,33 @@ func WithRelease(name, namespace string) GenerateOption {
 func WithServerSideApply(enabled bool) GenerateOption {
 	return func(o *generateOptions) {
 		o.serverSideApply = enabled
+	}
+}
+
+// WithApplyDryRun previews every object the release already has in the cluster
+// with a server-side apply dry-run: the new manifest is sent whole, under
+// fieldManager, which is the request helm upgrade makes for a release it
+// applies server-side. The API server then answers from what it alone knows,
+// who owns each field and which lists the schema keys by a field, where a
+// patch computed here can only approximate both.
+//
+// A field the manifest sets to another value than the one a different manager
+// gave it is a conflict. helm upgrade fails on one unless it is run with
+// --force-conflicts, which overwrites the field, and forceConflicts says
+// whether it will be. Either way the diff shows the field being overwritten:
+// what was changed outside of Helm is what a three-way merge is asked to
+// show. Without forceConflicts, Generate also lists the conflicts on stderr,
+// since the upgrade would stop at them.
+//
+// The option is only faithful to an upgrade that applies the manifest and
+// nothing else. The first server-side upgrade of a release that was applied
+// client-side also hands Helm's fields over to the apply manager, which a
+// dry-run cannot do first, so it is left to the caller not to ask for one
+// there. ThreeWayMergeClient never contacts the API server and ignores the
+// option.
+func WithApplyDryRun(fieldManager string, forceConflicts bool) GenerateOption {
+	return func(o *generateOptions) {
+		o.applyDryRun = &applyDryRun{fieldManager: fieldManager, forceConflicts: forceConflicts}
 	}
 }
 
@@ -155,6 +183,8 @@ func Generate(actionConfig *action.Configuration, originalManifest, targetManife
 		canPatch: patchPermissionCheck(actionConfig),
 	}
 
+	var conflicts fieldConflicts
+
 	err = target.Visit(func(info *resource.Info, err error) error {
 		if err != nil {
 			return err
@@ -209,6 +239,13 @@ func Generate(actionConfig *action.Configuration, originalManifest, targetManife
 		dryRun := func() (runtime.Object, error) {
 			return dryRunPatch(helper, info, patch)
 		}
+		if options.applyDryRun != nil {
+			dryRun = func() (runtime.Object, error) {
+				applied, refused, err := options.applyDryRun.run(target)
+				conflicts = append(conflicts, refused...)
+				return applied, err
+			}
+		}
 
 		// `out` still holds the live object, which is what the patch applies to.
 		merged, err := applyPatch(info, patch, out, fallback.currentMode(), dryRun, fallback.patchDenied)
@@ -228,6 +265,10 @@ func Generate(actionConfig *action.Configuration, originalManifest, targetManife
 		installManifest = append(installManifest, pruneOut...)
 		return nil
 	})
+
+	if err == nil && len(conflicts) > 0 {
+		fmt.Fprintln(os.Stderr, conflicts.warning())
+	}
 
 	return releaseManifest, installManifest, err
 }
@@ -721,8 +762,8 @@ func createPatch(originalObj, currentObj runtime.Object, target *resource.Info, 
 		// It does set an atomic list Helm owns to the manifest's value, so
 		// there the removal the dry-run reports is real. A list the CRD keys
 		// by one of its fields keeps such fields under server-side apply, and
-		// the patch cannot tell the two kinds apart; only a server-side apply
-		// dry-run could.
+		// the patch cannot tell the two kinds apart; the server-side apply
+		// dry-run of WithApplyDryRun can, where it is used.
 		if !serverSideApply {
 			desiredData, err = restoreLiveFields(desiredData, cleanedCurrentData, cleanedOldData, cleanedNewData, false)
 			if err != nil {
