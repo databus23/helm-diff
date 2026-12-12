@@ -206,8 +206,12 @@ func Generate(actionConfig *action.Configuration, originalManifest, targetManife
 			return err
 		}
 
+		dryRun := func() (runtime.Object, error) {
+			return dryRunPatch(helper, info, patch)
+		}
+
 		// `out` still holds the live object, which is what the patch applies to.
-		merged, err := applyPatch(helper, info, patch, out, fallback.currentMode(), fallback.patchDenied)
+		merged, err := applyPatch(info, patch, out, fallback.currentMode(), dryRun, fallback.patchDenied)
 		if err != nil {
 			return err
 		}
@@ -559,16 +563,15 @@ func restoreMissing(merged, live, original, modified interface{}, coalesceEmpty 
 	}
 }
 
-// applyPatch computes the patched object, either by letting the API server
-// dry-run the patch or by merging locally, depending on mode. warn is called at
-// most once, when mode is ThreeWayMergeAuto and the API server refused the
-// dry-run.
-func applyPatch(helper *resource.Helper, info *resource.Info, patch *resourcePatch, liveData []byte, mode ThreeWayMergeMode, patchDenied func(*resource.Info, error) bool) ([]byte, error) {
+// applyPatch computes the object the upgrade leaves behind, either by asking
+// the API server with dryRun or by merging patch locally, depending on mode.
+// patchDenied is called when mode is ThreeWayMergeAuto and the API server
+// refused the dry-run, and decides whether the local merge may stand in.
+func applyPatch(info *resource.Info, patch *resourcePatch, liveData []byte, mode ThreeWayMergeMode, dryRun func() (runtime.Object, error), patchDenied func(*resource.Info, error) bool) ([]byte, error) {
 	kind := info.Mapping.GroupVersionKind.Kind
 
 	if mode != ThreeWayMergeClient {
-		helper.ServerDryRun = true
-		targetObj, err := helper.Patch(info.Namespace, info.Name, patch.patchType, patch.data, nil)
+		targetObj, err := dryRun()
 		switch {
 		case err == nil:
 			out, err := jsoniter.ConfigCompatibleWithStandardLibrary.Marshal(targetObj)
@@ -590,6 +593,11 @@ func applyPatch(helper *resource.Helper, info *resource.Info, patch *resourcePat
 		return nil, fmt.Errorf("cannot merge %q with kind %s: %w", info.Name, kind, err)
 	}
 	return out, nil
+}
+
+// dryRunPatch sends the three-way merge patch to the API server as a dry-run.
+func dryRunPatch(helper *resource.Helper, info *resource.Info, patch *resourcePatch) (runtime.Object, error) {
+	return helper.DryRun(true).Patch(info.Namespace, info.Name, patch.patchType, patch.data, nil)
 }
 
 // isPatchNotAllowed reports whether the API server rejected the patch because
