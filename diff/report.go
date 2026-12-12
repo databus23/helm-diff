@@ -40,6 +40,11 @@ type ReportEntry struct {
 	Diffs           []difflib.DiffRecord
 	ChangeType      string
 	Structured      *StructuredEntry
+
+	// resource is the manifest key (namespace, name, kind and API) of the
+	// diffed resource. It differs from Key when resources are matched by
+	// template source path, as `helm diff release` does.
+	resource string
 }
 
 // ReportFormat to the context to make a changes report
@@ -181,6 +186,7 @@ func (r *Report) addEntry(key string, suppressedKinds []string, kind string, con
 		diffs,
 		changeType,
 		structured,
+		"",
 	}
 	r.Entries = append(r.Entries, entry)
 }
@@ -358,8 +364,12 @@ func templateReportPrinter(t *template.Template) func(r *Report, to io.Writer) {
 		var templateDataArray []ReportTemplateSpec
 
 		for _, entry := range r.Entries {
+			key := entry.Key
+			if entry.resource != "" {
+				key = entry.resource
+			}
 			templateData := ReportTemplateSpec{}
-			err := templateData.loadFromKey(entry.Key)
+			err := templateData.loadFromKey(key)
 			if err != nil {
 				log.Println("error processing report entry")
 			} else {

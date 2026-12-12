@@ -232,7 +232,8 @@ func doSuppress(report Report, suppressedOutputLineRegex []string) (Report, erro
 			entry.ChangeType = changeTypeModifySuppressed
 		}
 
-		filteredReport.addEntry(entry.Key, entry.SuppressedKinds, entry.Kind, entry.Context, diffRecords, entry.ChangeType, entry.Structured)
+		entry.Diffs = diffRecords
+		filteredReport.Entries = append(filteredReport.Entries, entry)
 	}
 
 	return filteredReport, nil
@@ -379,6 +380,11 @@ func doDiff(report *Report, key string, oldContent *manifest.MappingResult, newC
 	}
 
 	report.addEntry(key, options.SuppressedKinds, subjectKind, options.OutputContext, diffs, changeType, structured)
+	if oldContent != nil {
+		report.Entries[len(report.Entries)-1].resource = oldContent.Name
+	} else if newContent != nil {
+		report.Entries[len(report.Entries)-1].resource = newContent.Name
+	}
 }
 
 func preHandleSecrets(old, new *manifest.MappingResult) (v1.Secret, v1.Secret, error, error) {

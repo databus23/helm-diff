@@ -1886,3 +1886,68 @@ default, bar, Secret (v1) has been added:
 `, buf.String())
 	})
 }
+
+func TestReleasesTemplateOutput(t *testing.T) {
+	ansi.DisableColors(true)
+
+	oldRelease := manifest.Parse([]byte(`
+---
+# Source: nginx/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blue-nginx
+spec:
+  replicas: 1
+---
+# Source: nginx/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blue-config
+data:
+  key: value
+`), "default", false)
+	newRelease := manifest.Parse([]byte(`
+---
+# Source: nginx/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: green-nginx
+spec:
+  replicas: 2
+---
+# Source: nginx/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: green-nginx
+`), "staging", false)
+
+	var buf bytes.Buffer
+	diffOptions := Options{OutputFormat: "json", OutputContext: 10}
+	if changesSeen := Releases(oldRelease, newRelease, &diffOptions, &buf); !changesSeen {
+		t.Fatal("expected Releases to report changes")
+	}
+
+	require.JSONEq(t, `[{
+  "api": "apps",
+  "kind": "Deployment",
+  "namespace": "default",
+  "name": "blue-nginx",
+  "change": "MODIFY"
+}, {
+  "api": "v1",
+  "kind": "ConfigMap",
+  "namespace": "default",
+  "name": "blue-config",
+  "change": "REMOVE"
+}, {
+  "api": "v1",
+  "kind": "Service",
+  "namespace": "staging",
+  "name": "green-nginx",
+  "change": "ADD"
+}]`, buf.String())
+}
