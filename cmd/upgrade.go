@@ -16,6 +16,7 @@ import (
 	"helm.sh/helm/v4/pkg/cli"
 	"helm.sh/helm/v4/pkg/kube"
 	helmrelease "helm.sh/helm/v4/pkg/release"
+	rcommon "helm.sh/helm/v4/pkg/release/common"
 	releasev1 "helm.sh/helm/v4/pkg/release/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -73,6 +74,7 @@ type diffCmd struct {
 	threeWayMerge            bool
 	threeWayMergeMode        string
 	serverSide               string
+	forceConflicts           bool
 	extraAPIs                []string
 	kubeVersion              string
 	useUpgradeDryRun         bool
@@ -309,6 +311,7 @@ func newChartCommand() *cobra.Command {
 	f.BoolVar(&diff.takeOwnership, "take-ownership", false, "if set, upgrade will ignore the check for helm annotations and take ownership of the existing resources")
 	f.IntVar(&diff.revision, "revision", 0, "revision of the release to use as the diff baseline instead of the newest one")
 	f.StringVar(&diff.serverSide, "server-side", serverSideAuto, `must be "true", "false" or "auto". Object updates run in the server instead of the client ("auto" defaults the value from the previous chart release's method)`)
+	f.BoolVar(&diff.forceConflicts, "force-conflicts", false, "if set server-side apply will force changes against conflicts. Without it, --three-way-merge warns of the conflicts the upgrade would fail on")
 
 	AddDiffOptions(f, &diff.Options)
 
@@ -377,18 +380,8 @@ func (d *diffCmd) runHelm3() error {
 	}
 
 	if d.threeWayMerge {
-		isHelmV4, _ := isHelmVersionGreaterThanEqual(helmV4Version)
-		var applyMethod string
-		if isHelmV4 && d.serverSide == serverSideAuto && !newInstall {
-			var lookupErr error
-			if applyMethod, lookupErr = lastApplyMethod(actionConfig, d.release); lookupErr != nil {
-				fmt.Fprintf(os.Stderr, "Could not read how release %s was applied, assuming a client-side upgrade: %v\n", d.release, lookupErr)
-			}
-		}
 		releaseManifest, installManifest, err = manifest.Generate(actionConfig, releaseManifest, installManifest,
-			manifest.WithThreeWayMergeMode(manifest.ThreeWayMergeMode(d.threeWayMergeMode)),
-			manifest.WithRelease(d.release, releaseNs),
-			manifest.WithServerSideApply(upgradeAppliesServerSide(isHelmV4, d.serverSide, newInstall, applyMethod)))
+			d.threeWayMergeOptions(actionConfig, releaseNs, newInstall)...)
 		if err != nil {
 			return fmt.Errorf("unable to generate manifests: %w", err)
 		}
@@ -443,6 +436,31 @@ func (d *diffCmd) runHelm3() error {
 	return nil
 }
 
+// threeWayMergeOptions tells the three-way merge how `helm upgrade` would
+// apply the release, so that it previews that and nothing else.
+func (d *diffCmd) threeWayMergeOptions(actionConfig *action.Configuration, releaseNamespace string, newInstall bool) []manifest.GenerateOption {
+	isHelmV4, _ := isHelmVersionGreaterThanEqual(helmV4Version)
+
+	var lastMethod, currentMethod string
+	if isHelmV4 && d.serverSide != envFalse && !newInstall {
+		var err error
+		if lastMethod, currentMethod, err = applyMethods(actionConfig, d.release); err != nil {
+			fmt.Fprintf(os.Stderr, "Could not read how release %s was applied, assuming it was applied client-side: %v\n", d.release, err)
+		}
+	}
+	serverSideApply := upgradeAppliesServerSide(isHelmV4, d.serverSide, newInstall, lastMethod)
+
+	options := []manifest.GenerateOption{
+		manifest.WithThreeWayMergeMode(manifest.ThreeWayMergeMode(d.threeWayMergeMode)),
+		manifest.WithRelease(d.release, releaseNamespace),
+		manifest.WithServerSideApply(serverSideApply),
+	}
+	if serverSideApply && upgradeOnlyApplies(newInstall, currentMethod) {
+		options = append(options, manifest.WithApplyDryRun(helmFieldManager, d.forceConflicts))
+	}
+	return options
+}
+
 // upgradeAppliesServerSide reports whether `helm upgrade` applies the release
 // with server-side apply, resolving --server-side the way Helm 4 does: "true"
 // and "false" are taken as given, and "auto" keeps the method the last
@@ -465,18 +483,54 @@ func upgradeAppliesServerSide(isHelmV4 bool, serverSide string, newInstall bool,
 	}
 }
 
-// lastApplyMethod returns how the last revision of the release was applied:
-// "ssa", "csa", or "" for a revision Helm 3 wrote, which is client-side.
-func lastApplyMethod(cfg *action.Configuration, name string) (string, error) {
-	last, err := cfg.Releases.Last(name)
+// upgradeOnlyApplies reports whether a server-side upgrade does nothing to an
+// object but apply its manifest, which is what makes a server-side apply
+// dry-run a preview of it. That holds once the release the upgrade starts
+// from has been applied server-side. Before that, on an install and on the
+// first server-side upgrade of a client-side release, Helm first rewrites the
+// object's managed fields, so that what it set with client-side patches
+// belongs to the apply manager. A dry-run cannot make that change and then
+// apply on top of it; on its own it would report a conflict with Helm's own
+// earlier patches and keep the fields the chart no longer renders.
+func upgradeOnlyApplies(newInstall bool, currentApplyMethod string) bool {
+	return !newInstall && currentApplyMethod == string(releasev1.ApplyMethodServerSideApply)
+}
+
+// helmFieldManager is the name under which `helm upgrade` applies a release.
+// The helm binary sets it, whatever the binary itself is called. Applying
+// under any other name would not be a preview of the upgrade, since every
+// field Helm owns would belong to somebody else.
+const helmFieldManager = "helm"
+
+// applyMethods returns how two revisions of the release were applied, each
+// "ssa", "csa", or "" for a revision Helm 3 wrote, which is client-side. The
+// last revision is the one `helm upgrade` resolves --server-side=auto from.
+// The current one is the release it upgrades, and whose objects are in the
+// cluster: the deployed revision, which is an older one when the last upgrade
+// failed, or the last one when none is deployed.
+func applyMethods(cfg *action.Configuration, name string) (last, current string, err error) {
+	lastRelease, err := cfg.Releases.Last(name)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	accessor, err := helmrelease.NewAccessor(last)
+	accessor, err := helmrelease.NewAccessor(lastRelease)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return accessor.ApplyMethod(), nil
+	last = accessor.ApplyMethod()
+
+	if accessor.Status() == rcommon.StatusDeployed.String() {
+		return last, last, nil
+	}
+	deployed, err := cfg.Releases.Deployed(name)
+	if err != nil {
+		return last, last, nil
+	}
+	accessor, err = helmrelease.NewAccessor(deployed)
+	if err != nil {
+		return "", "", err
+	}
+	return last, accessor.ApplyMethod(), nil
 }
 
 func checkOwnership(d *diffCmd, resources kube.ResourceList, currentSpecs map[string]*manifest.MappingResult) (map[string]diff.OwnershipDiff, error) {

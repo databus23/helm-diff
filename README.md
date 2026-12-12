@@ -171,6 +171,7 @@ Flags:
       --dry-run string[="client"]                 --dry-run, --dry-run=client, or --dry-run=true disables cluster access and show diff as if it was install. Implies --install, --reset-values, and --disable-validation. --dry-run=server enables the cluster access with helm-get and the lookup template function.
       --enable-dns[=true|false]                   enable DNS lookups when rendering templates
   -D, --find-renames float32                      Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+      --force-conflicts[=true|false]              if set server-side apply will force changes against conflicts. Without it, --three-way-merge warns of the conflicts the upgrade would fail on
   -h, --help[=true|false]                         help for diff
       --include-crds[=true|false]                 include CRDs in the diffing
       --include-tests[=true|false]                enable the diffing of the helm test hooks
@@ -278,7 +279,7 @@ Notes:
 
 ### Three-way merge
 
-`--three-way-merge` diffs against what is actually in the cluster rather than against the manifests of the last release, so changes made outside of Helm show up too. To do that helm-diff has to compute the object that the upgrade would produce: it reads the live object, builds a three-way merge patch from the old release manifest, the new release manifest and the live object, and then applies that patch.
+`--three-way-merge` diffs against what is actually in the cluster rather than against the manifests of the last release, so changes made outside of Helm show up too. To do that helm-diff has to compute the object that the upgrade would produce: it reads the live object, builds a three-way merge patch from the old release manifest, the new release manifest and the live object, and then applies that patch. A release that Helm upgrades with server-side apply gets no patch from the upgrade, and none from helm-diff where it can ask the API server; that case is described further down.
 
 `--three-way-merge-mode` controls how the patch is applied:
 
@@ -288,7 +289,24 @@ Notes:
 
 A custom resource that the chart renders the same as in the last release gets no patch from a client-side `helm upgrade`, so whatever its live list entries carry beyond the manifest stays. In every mode the three-way merge leaves such fields out of the change, as long as the chart left the list alone. Drift on a field the chart does set is still reported.
 
-A release that Helm upgrades with server-side apply is different. There Helm sets every atomic list it owns, which is what a list in a CRD is unless the CRD says otherwise, to the manifest's value. A field the CRD still defaults comes straight back; any other field the live entries carry beyond the manifest is removed, and `server` mode reports that removal when the chart renders the object unchanged. This is an approximation in two ways. When the chart changes the object elsewhere, the patch leaves the list alone and the removal is not shown. And helm-diff previews the upgrade with a merge patch, which cannot tell an atomic list from one the CRD keys by a field (`x-kubernetes-list-type: map`): a keyed list keeps the fields Helm does not own under server-side apply, so for one the removal is reported although the upgrade does not make it. helm-diff resolves `--server-side` the way `helm upgrade` does, and `auto` follows the method the last revision was applied with.
+A release that Helm upgrades with server-side apply is different, because that upgrade sends no patch. Helm applies the new manifest whole, and the API server works out the result from who owns each field. In `server` and `auto` mode helm-diff sends the same request as a dry-run, under Helm's field manager, so the diff is the API server's own answer. An atomic list Helm owns, which is what a list in a CRD is unless the CRD says otherwise, is set to the manifest's value, and whatever else its live entries carry is removed, except a field the CRD defaults, which comes straight back. A list the CRD keys by a field (`x-kubernetes-list-type: map`) keeps what other field managers put into its entries. helm-diff resolves `--server-side` the way `helm upgrade` does, and `auto` follows the method the last revision was applied with.
+
+A field the release sets and somebody else has changed is a conflict. `helm upgrade` fails on it, unless it is run with `--force-conflicts`, which overwrites the field. helm-diff shows the field being overwritten either way, since a change made outside of Helm is what the three-way merge is there to show, and without `--force-conflicts` it also says on stderr that the upgrade would stop there:
+
+```
+Warning: helm upgrade would fail on 1 conflict: the release sets a field that another field manager has set to a different value.
+
+default, demo-item, Demo (example.com)
+  .spec.files: conflict with "kubectl-patch" using example.com/v1
+
+The diff shows what the upgrade does when it is run with --force-conflicts, which overwrites it.
+```
+
+The patch is still what previews such a release in three cases, and it does so only approximately: when the chart changes the object elsewhere, an atomic list is left alone although the upgrade sets it, a keyed list cannot be told from an atomic one, and conflicts are not seen.
+
+- `client` mode, and `auto` mode once it has fallen back to it, never ask the API server.
+- The first server-side upgrade of a release that was applied client-side starts with Helm handing the fields of its client-side patches over to the apply manager. A dry-run that cannot do the same first would take every field the chart changes for a conflict with Helm itself.
+- An install that finds some of its objects in the cluster hands their fields over in the same way.
 
 Because the defaulting functions are not part of client-go, `client` mode cannot reproduce them exactly. What it can do is leave the live value alone: a field is only reported as gone when the two release manifests disagree about it. That matters more than it sounds, because a chart that leaves a value unset usually renders the field as an explicit `null` — a bare `replicas:` — and a `null` in a manifest reaches the patch as a change rather than a deletion, wiping a value the API server had defaulted in even when the chart did not change at all.
 
@@ -489,6 +507,7 @@ Flags:
       --dry-run string[="client"]                 --dry-run, --dry-run=client, or --dry-run=true disables cluster access and show diff as if it was install. Implies --install, --reset-values, and --disable-validation. --dry-run=server enables the cluster access with helm-get and the lookup template function.
       --enable-dns[=true|false]                   enable DNS lookups when rendering templates
   -D, --find-renames float32                      Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+      --force-conflicts[=true|false]              if set server-side apply will force changes against conflicts. Without it, --three-way-merge warns of the conflicts the upgrade would fail on
   -h, --help[=true|false]                         help for upgrade
       --include-crds[=true|false]                 include CRDs in the diffing
       --include-tests[=true|false]                enable the diffing of the helm test hooks
