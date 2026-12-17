@@ -497,6 +497,8 @@ func extractManifestFromHelmUpgradeDryRunOutput(s []byte, noHooks bool) []byte {
 	a := bytes.Index(manifest, []byte("---"))
 	if a > -1 {
 		manifest = manifest[a:]
+	} else {
+		manifest = nil
 	}
 
 	r := []byte{}

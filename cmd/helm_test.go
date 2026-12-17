@@ -484,6 +484,7 @@ To connect to your database directly from outside the K8s cluster:
 
 	outputWithHooks := header + hooks + "MANIFEST:\n" + manifest + notes
 	outputWithNoHooks := header + "MANIFEST:\n" + manifest + notes
+	outputWithEmptyManifest := header + hooks + "MANIFEST:\n\n" + notes
 
 	testcases := []testdata{
 		{
@@ -509,6 +510,18 @@ To connect to your database directly from outside the K8s cluster:
 			s:           outputWithNoHooks,
 			noHooks:     false,
 			want:        manifest,
+		},
+		{
+			description: "should output nothing if noHooks specified and the manifest is empty",
+			s:           outputWithEmptyManifest,
+			noHooks:     true,
+			want:        "",
+		},
+		{
+			description: "should output only hooks if noHooks unspecified and the manifest is empty",
+			s:           outputWithEmptyManifest,
+			noHooks:     false,
+			want:        hooks,
 		},
 	}
 
