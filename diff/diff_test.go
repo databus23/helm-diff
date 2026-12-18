@@ -1951,3 +1951,74 @@ metadata:
   "change": "ADD"
 }]`, buf.String())
 }
+
+func TestReleasesTemplateOutputWithSuppressedLines(t *testing.T) {
+	ansi.DisableColors(true)
+
+	oldRelease := manifest.Parse([]byte(`
+---
+# Source: nginx/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blue-nginx
+spec:
+  replicas: 1
+`), "default", false)
+	newRelease := manifest.Parse([]byte(`
+---
+# Source: nginx/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: green-nginx
+spec:
+  replicas: 2
+`), "staging", false)
+
+	// doSuppress rebuilds the report when a suppression regex is set. The
+	// manifest key must survive that rebuild, or every entry falls back to
+	// its template source path, fails to parse and the output is empty.
+	t.Run("partially suppressed change", func(t *testing.T) {
+		var buf bytes.Buffer
+		diffOptions := Options{
+			OutputFormat:              "json",
+			OutputContext:             10,
+			SuppressedOutputLineRegex: []string{"replicas"},
+		}
+		if changesSeen := Releases(oldRelease, newRelease, &diffOptions, &buf); !changesSeen {
+			t.Fatal("expected Releases to report changes")
+		}
+
+		// The resource name is the only remaining change line, so the entry
+		// keeps its MODIFY change and is still reported with the identity of
+		// the old resource.
+		require.JSONEq(t, `[{
+  "api": "apps",
+  "kind": "Deployment",
+  "namespace": "default",
+  "name": "blue-nginx",
+  "change": "MODIFY"
+}]`, buf.String())
+	})
+
+	t.Run("fully suppressed change", func(t *testing.T) {
+		var buf bytes.Buffer
+		diffOptions := Options{
+			OutputFormat:              "json",
+			OutputContext:             10,
+			SuppressedOutputLineRegex: []string{".*"},
+		}
+		if changesSeen := Releases(oldRelease, newRelease, &diffOptions, &buf); !changesSeen {
+			t.Fatal("expected Releases to report changes")
+		}
+
+		require.JSONEq(t, `[{
+  "api": "apps",
+  "kind": "Deployment",
+  "namespace": "default",
+  "name": "blue-nginx",
+  "change": "MODIFY_SUPPRESSED"
+}]`, buf.String())
+	})
+}
