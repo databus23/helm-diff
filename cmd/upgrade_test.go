@@ -763,22 +763,88 @@ func TestUpgradeAppliesServerSide(t *testing.T) {
 	}
 }
 
-func TestLastApplyMethod(t *testing.T) {
-	cfg := &action.Configuration{Releases: storage.Init(driver.NewMemory())}
-	for version, method := range []string{"csa", "ssa"} {
-		require.NoError(t, cfg.Releases.Create(&releasev1.Release{
+// A server-side apply dry-run previews an upgrade that does nothing but apply
+// (#1119). Helm does more than that until the release has been applied
+// server-side once: it first hands the fields of its client-side patches to
+// the apply manager.
+func TestUpgradeOnlyApplies(t *testing.T) {
+	cases := []struct {
+		name        string
+		newInstall  bool
+		applyMethod string
+		want        bool
+	}{
+		{name: "a server-side release is applied and nothing else", applyMethod: "ssa", want: true},
+		{name: "a client-side release has its fields handed over first", applyMethod: "csa", want: false},
+		{name: "so has a release Helm 3 wrote", applyMethod: "", want: false},
+		{name: "and whatever an install adopts", newInstall: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, upgradeOnlyApplies(tc.newInstall, tc.applyMethod))
+		})
+	}
+}
+
+// Helm resolves --server-side=auto from the last revision, but upgrades the
+// deployed one, and the two differ after an upgrade that failed.
+func TestApplyMethods(t *testing.T) {
+	revision := func(version int, status rcommon.Status, method string) *releasev1.Release {
+		return &releasev1.Release{
 			Name:        "demo",
 			Namespace:   "default",
-			Version:     version + 1,
-			Info:        &releasev1.Info{Status: rcommon.StatusDeployed},
+			Version:     version,
+			Info:        &releasev1.Info{Status: status},
 			ApplyMethod: method,
-		}))
+		}
+	}
+	cases := []struct {
+		name        string
+		revisions   []*releasev1.Release
+		wantLast    string
+		wantCurrent string
+	}{
+		{
+			name: "the last revision is the deployed one",
+			revisions: []*releasev1.Release{
+				revision(1, rcommon.StatusSuperseded, "csa"),
+				revision(2, rcommon.StatusDeployed, "ssa"),
+			},
+			wantLast:    "ssa",
+			wantCurrent: "ssa",
+		},
+		{
+			name: "a failed server-side upgrade leaves the client-side release in the cluster",
+			revisions: []*releasev1.Release{
+				revision(1, rcommon.StatusDeployed, "csa"),
+				revision(2, rcommon.StatusFailed, "ssa"),
+			},
+			wantLast:    "ssa",
+			wantCurrent: "csa",
+		},
+		{
+			name: "a failed install is upgraded as it is",
+			revisions: []*releasev1.Release{
+				revision(1, rcommon.StatusFailed, "ssa"),
+			},
+			wantLast:    "ssa",
+			wantCurrent: "ssa",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &action.Configuration{Releases: storage.Init(driver.NewMemory())}
+			for _, r := range tc.revisions {
+				require.NoError(t, cfg.Releases.Create(r))
+			}
+
+			last, current, err := applyMethods(cfg, "demo")
+			require.NoError(t, err)
+			require.Equal(t, tc.wantLast, last)
+			require.Equal(t, tc.wantCurrent, current)
+		})
 	}
 
-	got, err := lastApplyMethod(cfg, "demo")
-	require.NoError(t, err)
-	require.Equal(t, "ssa", got, "the method of the newest revision decides")
-
-	_, err = lastApplyMethod(cfg, "missing")
+	_, _, err := applyMethods(&action.Configuration{Releases: storage.Init(driver.NewMemory())}, "missing")
 	require.Error(t, err)
 }
