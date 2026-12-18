@@ -123,3 +123,60 @@ data:
 		}
 	})
 }
+
+func TestRollbackCommand_RevisionZeroIsPreviousRevision(t *testing.T) {
+	manifestYAML := `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-config
+data:
+  key: value
+`
+
+	t.Run("revision 0 diffs against the revision before the latest one", func(t *testing.T) {
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
+		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "5")
+
+		cmd := rollbackCmd()
+		cmd.SetArgs([]string{"my-release", "0", "-n", "prod-apps"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("unexpected error executing rollback command: %v", err)
+		}
+
+		data, err := os.ReadFile(argsFile)
+		if err != nil {
+			t.Fatalf("failed to read fake helm args: %v", err)
+		}
+		if !strings.Contains(string(data), "get manifest my-release --revision 4 --namespace prod-apps") {
+			t.Errorf("expected the manifest of revision 4 to be read, got:\n%s", data)
+		}
+	})
+
+	t.Run("revision 0 fails when there is no previous revision", func(t *testing.T) {
+		setupFakeHelm(t, "capture_args", manifestYAML, "", "")
+		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "1")
+
+		cmd := rollbackCmd()
+		cmd.SetArgs([]string{"my-release", "0"})
+		if err := cmd.Execute(); err == nil {
+			t.Fatal("expected an error for a release without a previous revision")
+		}
+	})
+
+	t.Run("a revision that is not a number is rejected", func(t *testing.T) {
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
+
+		cmd := rollbackCmd()
+		cmd.SetArgs([]string{"my-release", "two"})
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "could not convert revision to a number") {
+			t.Fatalf("expected a revision conversion error, got %v", err)
+		}
+		if _, err := os.Stat(argsFile); !os.IsNotExist(err) {
+			t.Errorf("expected helm not to be called for an invalid revision")
+		}
+	})
+}

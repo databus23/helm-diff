@@ -182,6 +182,28 @@ func getChart(release, namespace, kubeContext string) (string, error) {
 	return string(out), nil
 }
 
+// getLatestRevision returns the revision number of the newest revision of the
+// given release, which is the revision `helm get` reads when no --revision is given.
+func getLatestRevision(release, namespace, kubeContext string) (int, error) {
+	args := []string{helmGetSubcmd, "all", release, "--template", "{{.Release.Version}}"}
+	if namespace != "" {
+		args = append(args, "--namespace", namespace)
+	}
+	if kubeContext != "" {
+		args = append(args, "--kube-context", kubeContext)
+	}
+	cmd := exec.Command(os.Getenv("HELM_BIN"), args...)
+	out, err := outputWithRichError(cmd)
+	if err != nil {
+		return 0, err
+	}
+	revision, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("could not read the latest revision of release %s: %w", release, err)
+	}
+	return revision, nil
+}
+
 func (d *diffCmd) template(isUpgrade bool) ([]byte, error) {
 	flags := []string{}
 	if d.devel {

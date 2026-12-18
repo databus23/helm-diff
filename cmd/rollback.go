@@ -26,6 +26,7 @@ type rollback struct {
 const rollbackCmdLongUsage = `
 This command compares the latest manifest details of a named release
 with specific revision values to rollback.
+Like helm rollback, a revision of 0 means the previous revision.
 
 It forecasts/visualizes changes, that a helm rollback could perform.
 `
@@ -78,6 +79,14 @@ func (d *rollback) backcastHelm3() error {
 	if d.includeTests {
 		excludes = []string{}
 	}
+	revision, err := strconv.Atoi(d.revisions[0])
+	if err != nil {
+		return fmt.Errorf("could not convert revision to a number: %w", err)
+	}
+	if revision < 0 {
+		return fmt.Errorf("invalid release revision %d", revision)
+	}
+
 	// get manifest of the latest release
 	releaseResponse, err := getRelease(d.release, 0, storageNs, d.kubeContext)
 
@@ -85,8 +94,19 @@ func (d *rollback) backcastHelm3() error {
 		return err
 	}
 
+	// Like helm rollback, revision 0 means the revision before the latest one.
+	if revision == 0 {
+		latest, err := getLatestRevision(d.release, storageNs, d.kubeContext)
+		if err != nil {
+			return err
+		}
+		if latest < 2 {
+			return fmt.Errorf("release %s has no revision before revision %d to roll back to", d.release, latest)
+		}
+		revision = latest - 1
+	}
+
 	// get manifest of the release to rollback
-	revision, _ := strconv.Atoi(d.revisions[0])
 	revisionResponse, err := getRelease(d.release, revision, storageNs, d.kubeContext)
 	if err != nil {
 		return err

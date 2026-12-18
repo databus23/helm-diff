@@ -646,6 +646,7 @@ $ helm diff rollback -h
 
 This command compares the latest manifest details of a named release
 with specific revision values to rollback.
+Like helm rollback, a revision of 0 means the previous revision.
 
 It forecasts/visualizes changes, that a helm rollback could perform.
 
