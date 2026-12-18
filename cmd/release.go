@@ -108,26 +108,19 @@ func (d *release) differentiateHelm3() error {
 		return err
 	}
 
-	if releaseChart1 == releaseChart2 {
-		oldSpecs := manifest.Parse(releaseResponse1, namespace1, d.normalizeManifests, excludes...)
-		newSpecs := manifest.Parse(releaseResponse2, namespace2, d.normalizeManifests, excludes...)
-		releaseResponse1 = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
-		releaseResponse2 = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
-
-		seenAnyChanges := diff.Releases(
-			oldSpecs,
-			newSpecs,
-			&d.Options,
-			os.Stdout)
-
-		if d.detailedExitCode && seenAnyChanges {
-			return Error{
-				error: errors.New("identified at least one change, exiting with non-zero exit code (detailed-exitcode parameter enabled)"),
-				Code:  2,
-			}
-		}
-	} else {
+	if releaseChart1 != releaseChart2 {
 		fmt.Printf("Error : Incomparable Releases \n Unable to compare releases from two different charts \"%s\", \"%s\". \n try helm diff release --help to know more \n", releaseChart1, releaseChart2)
+		return nil
 	}
-	return nil
+	oldSpecs := manifest.Parse(releaseResponse1, namespace1, d.normalizeManifests, excludes...)
+	newSpecs := manifest.Parse(releaseResponse2, namespace2, d.normalizeManifests, excludes...)
+	releaseResponse1 = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
+	releaseResponse2 = nil //nolint:ineffassign // nil to allow GC to reclaim raw bytes before diff computation
+
+	seenAnyChanges := diff.Releases(
+		oldSpecs,
+		newSpecs,
+		&d.Options,
+		os.Stdout)
+	return detailedExitCodeError(d.detailedExitCode, seenAnyChanges)
 }

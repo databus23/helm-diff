@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -433,14 +432,7 @@ func (d *diffCmd) runHelm3() error {
 
 	seenAnyChanges := diff.ManifestsOwnership(currentSpecs, newSpecs, newOwnedReleases, &d.Options, os.Stdout)
 
-	if d.detailedExitCode && seenAnyChanges {
-		return Error{
-			error: errors.New("identified at least one change, exiting with non-zero exit code (detailed-exitcode parameter enabled)"),
-			Code:  2,
-		}
-	}
-
-	return nil
+	return detailedExitCodeError(d.detailedExitCode, seenAnyChanges)
 }
 
 // upgradeAppliesServerSide reports whether `helm upgrade` applies the release

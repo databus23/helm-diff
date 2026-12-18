@@ -146,12 +146,5 @@ func (d *revision) differentiateHelm3() error {
 		return errors.New("Invalid Arguments")
 	}
 
-	if d.detailedExitCode && seenAnyChanges {
-		return Error{
-			error: errors.New("identified at least one change, exiting with non-zero exit code (detailed-exitcode parameter enabled)"),
-			Code:  2,
-		}
-	}
-
-	return nil
+	return detailedExitCodeError(d.detailedExitCode, seenAnyChanges)
 }

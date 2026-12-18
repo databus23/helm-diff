@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -137,14 +136,7 @@ func (l *local) run() error {
 
 	seenAnyChanges := diff.Manifests(specs1, specs2, &l.Options, os.Stdout)
 
-	if l.detailedExitCode && seenAnyChanges {
-		return Error{
-			error: errors.New("identified at least one change, exiting with non-zero exit code (detailed-exitcode parameter enabled)"),
-			Code:  2,
-		}
-	}
-
-	return nil
+	return detailedExitCodeError(l.detailedExitCode, seenAnyChanges)
 }
 
 func (l *local) prepareStdinValues() (func(), error) {
