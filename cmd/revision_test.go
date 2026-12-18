@@ -7,30 +7,60 @@ import (
 	"testing"
 )
 
-func TestRevisionCommand_DetailedExitCodeWithOneRevision(t *testing.T) {
-	latest := `---
+// configMapManifest returns the manifest of a ConfigMap whose data.key holds value.
+func configMapManifest(value string) string {
+	return `---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: test-config
   namespace: default
 data:
-  key: latest
+  key: ` + value + `
 `
-	previous := strings.Replace(latest, "key: latest", "key: previous", 1)
-	setupFakeHelmDual(t, latest, previous)
+}
 
-	cmd := revisionCmd()
-	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})
-
-	err := cmd.Execute()
+// expectDetailedExitCode fails the test unless err is the Error that
+// --detailed-exitcode turns a seen change into.
+func expectDetailedExitCode(t *testing.T, err error) {
+	t.Helper()
 	var diffErr Error
 	if !errors.As(err, &diffErr) {
-		t.Fatalf("expected an error with exit code 2, got %v", err)
+		t.Fatalf("expected an Error with exit code 2, got %T: %v", err, err)
 	}
 	if diffErr.Code != 2 {
 		t.Errorf("expected exit code 2, got %d", diffErr.Code)
 	}
+}
+
+func TestRevisionCommand_DetailedExitCodeWithOneRevision(t *testing.T) {
+	setupFakeHelmDual(t, configMapManifest("latest"), configMapManifest("previous"))
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})
+
+	expectDetailedExitCode(t, cmd.Execute())
+}
+
+func TestRevisionCommand_DetailedExitCodeWithOneRevisionNoChanges(t *testing.T) {
+	manifest := configMapManifest("unchanged")
+	setupFakeHelmDual(t, manifest, manifest)
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected no error when the revision matches the latest release, got %v", err)
+	}
+}
+
+func TestRevisionCommand_DetailedExitCodeWithTwoRevisions(t *testing.T) {
+	setupFakeHelmDual(t, configMapManifest("revision 2"), configMapManifest("revision 3"))
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "2", "3", "--detailed-exitcode", "--output=simple"})
+
+	expectDetailedExitCode(t, cmd.Execute())
 }
 
 func TestRevisionCommand_StorageNamespaceFlag(t *testing.T) {
