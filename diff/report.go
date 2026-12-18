@@ -40,6 +40,14 @@ type ReportEntry struct {
 	Diffs           []difflib.DiffRecord
 	ChangeType      string
 	Structured      *StructuredEntry
+
+	// manifestKey is the resource identity (namespace, name, kind and API)
+	// of the diffed resource, as built by manifest.Parse. It differs from
+	// Key when resources are matched by something other than that identity,
+	// as `helm diff release` matches them by template source path. The
+	// template and JSON printers report the resource identity, so they read
+	// it from this field and fall back to Key.
+	manifestKey string
 }
 
 // ReportFormat to the context to make a changes report
@@ -171,8 +179,10 @@ func singleChangedEntryKey(entries []ReportEntry) string {
 	return ""
 }
 
-// addEntry: stores diff changes.
-func (r *Report) addEntry(key string, suppressedKinds []string, kind string, context int, diffs []difflib.DiffRecord, changeType string, structured *StructuredEntry) {
+// addEntry: stores diff changes. manifestKey is the resource identity of
+// the diffed resource; it is empty for entries that are not tied to one
+// resource, such as ownership changes.
+func (r *Report) addEntry(key string, suppressedKinds []string, kind string, context int, diffs []difflib.DiffRecord, changeType string, structured *StructuredEntry, manifestKey string) {
 	entry := ReportEntry{
 		key,
 		suppressedKinds,
@@ -181,6 +191,7 @@ func (r *Report) addEntry(key string, suppressedKinds []string, kind string, con
 		diffs,
 		changeType,
 		structured,
+		manifestKey,
 	}
 	r.Entries = append(r.Entries, entry)
 }
@@ -358,8 +369,12 @@ func templateReportPrinter(t *template.Template) func(r *Report, to io.Writer) {
 		var templateDataArray []ReportTemplateSpec
 
 		for _, entry := range r.Entries {
+			key := entry.manifestKey
+			if key == "" {
+				key = entry.Key
+			}
 			templateData := ReportTemplateSpec{}
-			err := templateData.loadFromKey(entry.Key)
+			err := templateData.loadFromKey(key)
 			if err != nil {
 				log.Println("error processing report entry")
 			} else {

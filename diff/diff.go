@@ -135,7 +135,7 @@ func generateReport(oldIndex, newIndex map[string]*manifest.MappingResult, newOw
 
 	for name, diff := range newOwnedReleases {
 		diff := diffStrings(diff.OldRelease, diff.NewRelease, true)
-		report.addEntry(name, options.SuppressedKinds, "", 0, diff, changeTypeOwnership, nil)
+		report.addEntry(name, options.SuppressedKinds, "", 0, diff, changeTypeOwnership, nil, "")
 	}
 
 	for _, key := range sortedKeys(oldIndex) {
@@ -232,7 +232,8 @@ func doSuppress(report Report, suppressedOutputLineRegex []string) (Report, erro
 			entry.ChangeType = changeTypeModifySuppressed
 		}
 
-		filteredReport.addEntry(entry.Key, entry.SuppressedKinds, entry.Kind, entry.Context, diffRecords, entry.ChangeType, entry.Structured)
+		entry.Diffs = diffRecords
+		filteredReport.Entries = append(filteredReport.Entries, entry)
 	}
 
 	return filteredReport, nil
@@ -378,7 +379,17 @@ func doDiff(report *Report, key string, oldContent *manifest.MappingResult, newC
 		}
 	}
 
-	report.addEntry(key, options.SuppressedKinds, subjectKind, options.OutputContext, diffs, changeType, structured)
+	// The manifest key identifies the resource for the machine-readable
+	// outputs, which report it instead of the key the resources were matched
+	// by. The old resource is the subject of a modification or removal; the
+	// new one of an addition.
+	manifestKey := ""
+	if oldContent != nil {
+		manifestKey = oldContent.Name
+	} else if newContent != nil {
+		manifestKey = newContent.Name
+	}
+	report.addEntry(key, options.SuppressedKinds, subjectKind, options.OutputContext, diffs, changeType, structured, manifestKey)
 }
 
 func preHandleSecrets(old, new *manifest.MappingResult) (v1.Secret, v1.Secret, error, error) {
