@@ -2,7 +2,9 @@ package cmd
 
 import "errors"
 
-// Error to report errors
+// Error is a command error whose Code is the exit status that main
+// reports. --detailed-exitcode uses it to exit with 2 when a change is
+// seen; any other error exits with 1.
 type Error struct {
 	error
 	Code int

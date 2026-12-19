@@ -141,7 +141,6 @@ func (d *revision) differentiateHelm3() error {
 			newSpecs,
 			&d.Options,
 			os.Stdout)
-
 	default:
 		return errors.New("Invalid Arguments")
 	}
