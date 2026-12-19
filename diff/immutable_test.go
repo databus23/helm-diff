@@ -18,18 +18,19 @@ func TestImmutableFieldWarnings(t *testing.T) {
 	resource := func(key, kind, content string) map[string]*manifest.MappingResult {
 		return map[string]*manifest.MappingResult{key: {Name: key, Kind: kind, Content: content}}
 	}
-	deployment := func(apiVersion, app string, replicas int) string {
-		return fmt.Sprintf("apiVersion: %s\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: %d\n"+
-			"  selector:\n    matchLabels:\n      app: %s\n", apiVersion, replicas, app)
-	}
 	statefulSet := func(serviceName, extra string) string {
 		return "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\nspec:\n  serviceName: " + serviceName + "\n" +
 			"  selector:\n    matchLabels:\n      app: db\n" + extra
 	}
-	job := func(image string) string {
-		return "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: migrate\nspec:\n  template:\n    spec:\n" +
-			"      restartPolicy: Never\n      containers:\n      - name: migrate\n        image: " + image + "\n"
+	job := func(annotations, image string) string {
+		return "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: migrate\n" + annotations +
+			"spec:\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n" +
+			"      - name: migrate\n        image: " + image + "\n"
 	}
+	const (
+		noAnnotations = ""
+		hookAnnotated = "  annotations:\n    " + manifest.HookAnnotation + ": pre-upgrade\n"
+	)
 	warning := func(key, fields string) string {
 		return "Warning: " + key + " changes immutable field(s) " + fields +
 			": Kubernetes rejects this change on an existing resource, it has to be deleted and recreated\n"
@@ -50,21 +51,21 @@ func TestImmutableFieldWarnings(t *testing.T) {
 	}{
 		{
 			name:       "deployment selector change",
-			old:        resource(deploymentKey, "Deployment", deployment("apps/v1", "web", 1)),
-			new:        resource(deploymentKey, "Deployment", deployment("apps/v1", "web-v2", 1)),
+			old:        resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
+			new:        resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web-v2", 1)),
 			wantStderr: warning(deploymentKey, "spec.selector"),
 		},
 		{
 			name:          "deployment selector change with every diff line suppressed",
-			old:           resource(deploymentKey, "Deployment", deployment("apps/v1", "web", 1)),
-			new:           resource(deploymentKey, "Deployment", deployment("apps/v1", "web-v2", 1)),
+			old:           resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
+			new:           resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web-v2", 1)),
 			suppressLines: []string{".*"},
 			wantStderr:    warning(deploymentKey, "spec.selector"),
 		},
 		{
 			name: "deployment replicas change only",
-			old:  resource(deploymentKey, "Deployment", deployment("apps/v1", "web", 1)),
-			new:  resource(deploymentKey, "Deployment", deployment("apps/v1", "web", 3)),
+			old:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
+			new:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 3)),
 		},
 		{
 			name:       "statefulset gains volumeClaimTemplates and a new serviceName",
@@ -74,19 +75,36 @@ func TestImmutableFieldWarnings(t *testing.T) {
 		},
 		{
 			name:       "job template change",
-			old:        resource(jobKey, "Job", job("migrate:v1")),
-			new:        resource(jobKey, "Job", job("migrate:v2")),
+			old:        resource(jobKey, "Job", job(noAnnotations, "migrate:v1")),
+			new:        resource(jobKey, "Job", job(noAnnotations, "migrate:v2")),
 			wantStderr: warning(jobKey, "spec.template"),
 		},
 		{
+			name: "job hook template change",
+			old:  resource(jobKey, "Job", job(hookAnnotated, "migrate:v1")),
+			new:  resource(jobKey, "Job", job(hookAnnotated, "migrate:v2")),
+		},
+		{
 			name: "custom resource of the same kind in another group",
-			old:  resource(customKey, "Deployment", deployment("example.com/v1", "web", 1)),
-			new:  resource(customKey, "Deployment", deployment("example.com/v1", "web-v2", 1)),
+			old:  resource(customKey, "Deployment", deploymentManifest("example.com/v1", "web", "web", 1)),
+			new:  resource(customKey, "Deployment", deploymentManifest("example.com/v1", "web", "web-v2", 1)),
+		},
+		{
+			// helm diff release pairs the two revisions per template file, so
+			// one key can hold different objects.
+			name: "deployment renamed under the same key",
+			old:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
+			new:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web-v2", "web-v2", 1)),
+		},
+		{
+			name: "statefulset replaced by a deployment under the same key",
+			old:  resource(statefulSetKey, "StatefulSet", statefulSet("db", "")),
+			new:  resource(statefulSetKey, "Deployment", deploymentManifest("apps/v1", "db", "db", 1)),
 		},
 		{
 			name: "added resource",
 			old:  map[string]*manifest.MappingResult{},
-			new:  resource(deploymentKey, "Deployment", deployment("apps/v1", "web", 1)),
+			new:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
 		},
 	}
 
@@ -110,4 +128,33 @@ func TestImmutableFieldWarnings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// helm diff release indexes the manifests of both revisions by template file,
+// so one key can hold the old and the new version of a renamed object.
+func TestImmutableFieldWarningsOfReleases(t *testing.T) {
+	ansi.DisableColors(true)
+
+	const template = "mychart/templates/web.yaml"
+	fromTemplate := func(name, app string) map[string]*manifest.MappingResult {
+		content := "# Source: " + template + "\n" + deploymentManifest("apps/v1", name, app, 1)
+		key := "default, " + name + ", Deployment (apps)"
+		return map[string]*manifest.MappingResult{key: {Name: key, Kind: "Deployment", Content: content}}
+	}
+
+	var stdout bytes.Buffer
+	options := Options{OutputFormat: "diff", OutputContext: -1}
+
+	var seen bool
+	stderr := captureStderr(t, func() {
+		seen = Releases(fromTemplate("web", "web"), fromTemplate("web-v2", "web-v2"), &options, &stdout)
+	})
+
+	require.True(t, seen, "the change must still be reported")
+	require.Empty(t, stderr, "the two manifests are different objects, none of them is updated in place")
+}
+
+func deploymentManifest(apiVersion, name, app string, replicas int) string {
+	return fmt.Sprintf("apiVersion: %s\nkind: Deployment\nmetadata:\n  name: %s\nspec:\n  replicas: %d\n"+
+		"  selector:\n    matchLabels:\n      app: %s\n", apiVersion, name, replicas, app)
 }

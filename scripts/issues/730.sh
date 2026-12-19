@@ -15,6 +15,8 @@
 #   B. volumeClaimTemplates added to a StatefulSet are warned about, and the
 #      upgrade fails
 #   C. a replicas change is not warned about, and the upgrade succeeds
+#   D. a Job hook whose template changes is not warned about (every upgrade
+#      recreates hooks), and the upgrade succeeds
 
 set -euo pipefail
 
@@ -99,6 +101,26 @@ $1
 YAML
 }
 
+# jobhook <container command, as a JSON array without the brackets>
+jobhook() {
+  cat <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: busybox:1.36
+        command: [$1]
+YAML
+}
+
 kubectl create namespace "$NS" 2>/dev/null || true
 
 ###############################################################################
@@ -138,6 +160,16 @@ helm upgrade -i rel-c "$WORK/c1" -n "$NS" >/dev/null
 run_diff "C replicas" noassert rel-c "$WORK/c2" -n "$NS"
 check_warning "C replicas" not-warned "spec"
 check_upgrade "C replicas" succeeds rel-c "$WORK/c2" -n "$NS"
+
+###############################################################################
+# Scenario D: a hook is recreated by every upgrade, so its template may change
+###############################################################################
+chart "$WORK/d1" "$(jobhook true)"
+chart "$WORK/d2" "$(jobhook 'true, v2')"
+helm upgrade -i rel-d "$WORK/d1" -n "$NS" >/dev/null
+run_diff "D job hook" noassert rel-d "$WORK/d2" -n "$NS"
+check_warning "D job hook" not-warned "spec"
+check_upgrade "D job hook" succeeds rel-d "$WORK/d2" -n "$NS"
 
 ###############################################################################
 finish

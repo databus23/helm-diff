@@ -184,12 +184,7 @@ func doSuppress(report Report, suppressedOutputLineRegex []string) (Report, erro
 		return report, nil
 	}
 
-	filteredReport := Report{
-		findRenames:       report.findRenames,
-		diffToolCommand:   report.diffToolCommand,
-		immutableWarnings: report.immutableWarnings,
-	}
-	filteredReport.format = report.format
+	filteredReport := report
 	filteredReport.Entries = []ReportEntry{}
 
 	var suppressOutputRegexes []*regexp.Regexp

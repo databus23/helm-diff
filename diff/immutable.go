@@ -31,8 +31,15 @@ var immutableFields = map[string]immutableRule{
 }
 
 // immutableFieldChanges returns the immutable fields whose value differs
-// between two manifests of the same object.
+// between the old and the new manifest of an object. It returns nothing for
+// an object the rules do not cover, for a hook (every upgrade deletes and
+// recreates its hooks, so their immutable fields may change) and when the two
+// manifests do not describe the same object, which helm diff release can
+// pair under one template key.
 func immutableFieldChanges(oldContent, newContent *manifest.MappingResult) []string {
+	if oldContent == nil || newContent == nil || oldContent.Kind != newContent.Kind {
+		return nil
+	}
 	rule, ok := immutableFields[oldContent.Kind]
 	if !ok || oldContent.Content == newContent.Content {
 		return nil
@@ -45,7 +52,12 @@ func immutableFieldChanges(oldContent, newContent *manifest.MappingResult) []str
 	if err != nil || newObj == nil {
 		return nil
 	}
-	if apiVersion, _ := oldObj["apiVersion"].(string); !strings.HasPrefix(apiVersion, rule.group+"/") {
+	for _, obj := range []map[string]interface{}{oldObj, newObj} {
+		if apiVersion, _ := obj["apiVersion"].(string); !strings.HasPrefix(apiVersion, rule.group+"/") {
+			return nil
+		}
+	}
+	if isHook(oldObj) || isHook(newObj) || !sameObject(oldObj, newObj) {
 		return nil
 	}
 
@@ -58,6 +70,27 @@ func immutableFieldChanges(oldContent, newContent *manifest.MappingResult) []str
 	return changed
 }
 
+// isHook reports whether the object carries the annotation that makes Helm
+// run it as a hook.
+func isHook(obj map[string]interface{}) bool {
+	annotations, _ := valueAt(obj, "metadata.annotations").(map[string]interface{})
+	_, ok := annotations[manifest.HookAnnotation]
+	return ok
+}
+
+// sameObject reports whether two manifests of the same kind describe the same
+// object, by namespace and name.
+func sameObject(oldObj, newObj map[string]interface{}) bool {
+	for _, field := range []string{"metadata.namespace", "metadata.name"} {
+		if !reflect.DeepEqual(valueAt(oldObj, field), valueAt(newObj, field)) {
+			return false
+		}
+	}
+	return true
+}
+
+// valueAt returns the value found at the given dotted path, or nil when the
+// path does not exist.
 func valueAt(obj map[string]interface{}, path string) interface{} {
 	var value interface{} = obj
 	for _, key := range strings.Split(path, ".") {
