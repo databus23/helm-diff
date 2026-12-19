@@ -134,6 +134,20 @@ func compatibleHelm3Version() error {
 // helmGetSubcmd is the `helm get` subcommand used to read data of a deployed release.
 const helmGetSubcmd = "get"
 
+// parseRevision converts a revision passed on the command line to a number.
+// Like helm rollback, it rejects a revision that is not a number or is negative.
+// What a revision of 0 means is left to the command.
+func parseRevision(revision string) (int, error) {
+	parsed, err := strconv.Atoi(revision)
+	if err != nil {
+		return 0, fmt.Errorf("could not convert revision to a number: %w", err)
+	}
+	if parsed < 0 {
+		return 0, fmt.Errorf("invalid release revision %d", parsed)
+	}
+	return parsed, nil
+}
+
 // helmGetArgs builds the arguments for a `helm get <what> <release>` invocation.
 //
 // A revision of 0 means no --revision flag is passed, so helm defaults to the
@@ -166,8 +180,11 @@ func getHooks(release string, revision int, namespace, kubeContext string) ([]by
 	return outputWithRichError(cmd)
 }
 
-func getChart(release, namespace, kubeContext string) (string, error) {
-	args := []string{helmGetSubcmd, "all", release, "--template", "{{.Release.Chart.Name}}"}
+// getReleaseField renders the given Go template against the latest revision
+// of the given release with `helm get all --template`, to read a single field
+// of it like {{.Release.Version}} or {{.Release.Chart.Name}}.
+func getReleaseField(release, template, namespace, kubeContext string) (string, error) {
+	args := []string{helmGetSubcmd, "all", release, "--template", template}
 	if namespace != "" {
 		args = append(args, "--namespace", namespace)
 	}
@@ -180,6 +197,27 @@ func getChart(release, namespace, kubeContext string) (string, error) {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// getChart returns the name of the chart the latest revision of the given
+// release was installed from.
+func getChart(release, namespace, kubeContext string) (string, error) {
+	return getReleaseField(release, "{{.Release.Chart.Name}}", namespace, kubeContext)
+}
+
+// getLatestRevision returns the revision number of the latest revision of the
+// given release, which is the revision `helm get` reads when no --revision is
+// given. Like helm rollback, resolve a revision of 0 to this number minus one.
+func getLatestRevision(release, namespace, kubeContext string) (int, error) {
+	out, err := getReleaseField(release, "{{.Release.Version}}", namespace, kubeContext)
+	if err != nil {
+		return 0, err
+	}
+	revision, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0, fmt.Errorf("could not read the latest revision of release %s: %w", release, err)
+	}
+	return revision, nil
 }
 
 func (d *diffCmd) template(isUpgrade bool) ([]byte, error) {

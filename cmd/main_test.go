@@ -33,7 +33,8 @@ func printFakeHelmVersion() {
 
 // printFakeHelmOutput prints the output for a fake helm invocation.
 // A `helm version` call prints helm version build info; a `helm get values`
-// call prints HELM_DIFF_FAKE_VALUES_OUTPUT if that is set; any other
+// call prints HELM_DIFF_FAKE_VALUES_OUTPUT if that is set; a `helm get all`
+// call prints HELM_DIFF_FAKE_GET_ALL_OUTPUT if that is set; any other
 // invocation prints HELM_DIFF_FAKE_OUTPUT.
 func printFakeHelmOutput() {
 	if len(os.Args) > 1 && os.Args[1] == "version" {
@@ -41,6 +42,10 @@ func printFakeHelmOutput() {
 		return
 	}
 	if v, ok := os.LookupEnv("HELM_DIFF_FAKE_VALUES_OUTPUT"); ok && len(os.Args) > 2 && os.Args[1] == "get" && os.Args[2] == "values" {
+		fmt.Print(v)
+		return
+	}
+	if v, ok := os.LookupEnv("HELM_DIFF_FAKE_GET_ALL_OUTPUT"); ok && len(os.Args) > 2 && os.Args[1] == "get" && os.Args[2] == "all" {
 		fmt.Print(v)
 		return
 	}
@@ -155,5 +160,16 @@ func TestFakeHelmVersionOutput(t *testing.T) {
 		out, err := exec.Command(exe, "get", "values", "my-release").CombinedOutput()
 		require.NoError(t, err)
 		require.Empty(t, out)
+	})
+
+	t.Run("get all prints HELM_DIFF_FAKE_GET_ALL_OUTPUT when set", func(t *testing.T) {
+		t.Setenv("HELM_DIFF_FAKE_HELM", "1")
+		t.Setenv("HELM_DIFF_FAKE_HELM_MODE", "default")
+		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "5\n")
+		t.Setenv("HELM_DIFF_FAKE_OUTPUT", "manifest-output")
+
+		out, err := exec.Command(exe, "get", "all", "my-release", "--template", "{{.Release.Version}}").CombinedOutput()
+		require.NoError(t, err)
+		require.Equal(t, "5\n", string(out))
 	})
 }

@@ -88,6 +88,14 @@ func TestHelmDiffRollbackWithKubeContext(t *testing.T) {
 	require.NoError(t, cmd.New().Execute())
 }
 
+func TestHelmDiffRollbackRevisionZeroWithKubeContext(t *testing.T) {
+	h := setupHelmDiffTest(t)
+	defer h.cleanup()
+
+	os.Args = []string{"helm-diff", "rollback", "--kube-context", "test-context", "test-release", "0"}
+	require.NoError(t, cmd.New().Execute())
+}
+
 func TestHelmDiffReleaseWithKubeContext(t *testing.T) {
 	h := setupHelmDiffTest(t)
 	defer h.cleanup()
@@ -162,6 +170,11 @@ var helmSubcmdStubs = []fakeHelmSubcmd{
 		stdout: `---
 # Source: test-chart/templates/cm.yaml
 `,
+	},
+	{
+		cmd:    []string{"get", "all"},
+		args:   []string{"test-release", "--template", "*", "--kube-context", "test-context"},
+		stdout: `3`,
 	},
 	{
 		cmd:  []string{"get", "manifest"},
