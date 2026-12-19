@@ -15,7 +15,9 @@ import (
 )
 
 const (
-	hookAnnotation           = "helm.sh/hook"
+	// HookAnnotation is the annotation that makes Helm run a manifest as a
+	// hook instead of managing it as a part of the release.
+	HookAnnotation           = "helm.sh/hook"
 	resourcePolicyAnnotation = "helm.sh/resource-policy"
 )
 
@@ -351,7 +353,7 @@ func normalizeContent(content []byte) ([]byte, error) {
 
 func isHook(metadata metadata, hooks ...string) bool {
 	for _, hook := range hooks {
-		if metadata.Metadata.Annotations[hookAnnotation] == hook {
+		if metadata.Metadata.Annotations[HookAnnotation] == hook {
 			return true
 		}
 	}
