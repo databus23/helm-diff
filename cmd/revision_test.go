@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -20,19 +19,6 @@ data:
 `
 }
 
-// expectDetailedExitCode fails the test unless err is the Error that
-// --detailed-exitcode turns a seen change into.
-func expectDetailedExitCode(t *testing.T, err error) {
-	t.Helper()
-	var diffErr Error
-	if !errors.As(err, &diffErr) {
-		t.Fatalf("expected an Error with exit code 2, got %T: %v", err, err)
-	}
-	if diffErr.Code != 2 {
-		t.Errorf("expected exit code 2, got %d", diffErr.Code)
-	}
-}
-
 func TestRevisionCommand_DetailedExitCodeWithOneRevision(t *testing.T) {
 	setupFakeHelmDual(t, configMapManifest("latest"), configMapManifest("previous"))
 
@@ -43,8 +29,8 @@ func TestRevisionCommand_DetailedExitCodeWithOneRevision(t *testing.T) {
 }
 
 func TestRevisionCommand_DetailedExitCodeWithOneRevisionNoChanges(t *testing.T) {
-	manifest := configMapManifest("unchanged")
-	setupFakeHelmDual(t, manifest, manifest)
+	unchanged := configMapManifest("unchanged")
+	setupFakeHelmDual(t, unchanged, unchanged)
 
 	cmd := revisionCmd()
 	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})

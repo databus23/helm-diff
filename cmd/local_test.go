@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -171,18 +170,7 @@ data:
 	cmd := localCmd()
 	cmd.SetArgs([]string{chart1, chart2, "--detailed-exitcode"})
 
-	err := cmd.Execute()
-	if err == nil {
-		t.Fatal("Expected error with exit code 2 but got nil")
-	}
-
-	var diffErr Error
-	if !errors.As(err, &diffErr) {
-		t.Fatalf("Expected Error type but got %T: %v", err, err)
-	}
-	if diffErr.Code != 2 {
-		t.Errorf("Expected exit code 2 but got %d", diffErr.Code)
-	}
+	expectDetailedExitCode(t, cmd.Execute())
 }
 
 func TestLocalCmdDetailedExitCodeNoChanges(t *testing.T) {
