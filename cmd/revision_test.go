@@ -6,6 +6,49 @@ import (
 	"testing"
 )
 
+// configMapManifest returns the manifest of a ConfigMap whose data.key holds value.
+func configMapManifest(value string) string {
+	return `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-config
+  namespace: default
+data:
+  key: ` + value + `
+`
+}
+
+func TestRevisionCommand_DetailedExitCodeWithOneRevision(t *testing.T) {
+	setupFakeHelmDual(t, configMapManifest("latest"), configMapManifest("previous"))
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})
+
+	expectDetailedExitCode(t, cmd.Execute())
+}
+
+func TestRevisionCommand_DetailedExitCodeWithOneRevisionNoChanges(t *testing.T) {
+	unchanged := configMapManifest("unchanged")
+	setupFakeHelmDual(t, unchanged, unchanged)
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "1", "--detailed-exitcode", "--output=simple"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected no error when the revision matches the latest release, got %v", err)
+	}
+}
+
+func TestRevisionCommand_DetailedExitCodeWithTwoRevisions(t *testing.T) {
+	setupFakeHelmDual(t, configMapManifest("revision 2"), configMapManifest("revision 3"))
+
+	cmd := revisionCmd()
+	cmd.SetArgs([]string{"my-release", "2", "3", "--detailed-exitcode", "--output=simple"})
+
+	expectDetailedExitCode(t, cmd.Execute())
+}
+
 func TestRevisionCommand_StorageNamespaceFlag(t *testing.T) {
 	cmd := revisionCmd()
 	f := cmd.Flags()
