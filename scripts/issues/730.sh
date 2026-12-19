@@ -101,8 +101,11 @@ $1
 YAML
 }
 
-# jobhook <container command, as a JSON array without the brackets>
+# jobhook <container command...>: the arguments become the quoted entries of
+# the container command, so that a bare true or v2 stays a string
 jobhook() {
+  local entries
+  printf -v entries '"%s", ' "$@"
   cat <<YAML
 apiVersion: batch/v1
 kind: Job
@@ -117,7 +120,7 @@ spec:
       containers:
       - name: migrate
         image: busybox:1.36
-        command: [$1]
+        command: [${entries%, }]
 YAML
 }
 
@@ -165,7 +168,7 @@ check_upgrade "C replicas" succeeds rel-c "$WORK/c2" -n "$NS"
 # Scenario D: a hook is recreated by every upgrade, so its template may change
 ###############################################################################
 chart "$WORK/d1" "$(jobhook true)"
-chart "$WORK/d2" "$(jobhook 'true, v2')"
+chart "$WORK/d2" "$(jobhook true v2)"
 helm upgrade -i rel-d "$WORK/d1" -n "$NS" >/dev/null
 run_diff "D job hook" noassert rel-d "$WORK/d2" -n "$NS"
 check_warning "D job hook" not-warned "spec"
