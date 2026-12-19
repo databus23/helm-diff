@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -90,13 +89,16 @@ func (d *revision) differentiateHelm3() error {
 	}
 	switch len(d.revisions) {
 	case 1:
-		releaseResponse, err := getRelease(d.release, 0, storageNs, d.kubeContext)
-
+		revision, err := parseRevision(d.revisions[0])
 		if err != nil {
 			return err
 		}
 
-		revision, _ := strconv.Atoi(d.revisions[0])
+		releaseResponse, err := getRelease(d.release, 0, storageNs, d.kubeContext)
+		if err != nil {
+			return err
+		}
+
 		revisionResponse, err := getRelease(d.release, revision, storageNs, d.kubeContext)
 		if err != nil {
 			return err
@@ -114,8 +116,14 @@ func (d *revision) differentiateHelm3() error {
 			os.Stdout)
 
 	case 2:
-		revision1, _ := strconv.Atoi(d.revisions[0])
-		revision2, _ := strconv.Atoi(d.revisions[1])
+		revision1, err := parseRevision(d.revisions[0])
+		if err != nil {
+			return err
+		}
+		revision2, err := parseRevision(d.revisions[1])
+		if err != nil {
+			return err
+		}
 		if revision1 > revision2 {
 			revision1, revision2 = revision2, revision1
 		}

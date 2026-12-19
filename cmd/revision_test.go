@@ -123,3 +123,41 @@ data:
 		}
 	})
 }
+
+func TestRevisionCommand_InvalidRevision(t *testing.T) {
+	manifestYAML := `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-config
+data:
+  key: value
+`
+
+	cases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{name: "a revision that is not a number", args: []string{"my-release", "two"}, wantErr: "could not convert revision to a number"},
+		{name: "a negative revision", args: []string{"--", "my-release", "-1"}, wantErr: "invalid release revision -1"},
+		{name: "a second revision that is not a number", args: []string{"my-release", "1", "two"}, wantErr: "could not convert revision to a number"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			argsFile := t.TempDir() + "/args"
+			setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
+
+			cmd := revisionCmd()
+			cmd.SetArgs(tc.args)
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected an error containing %q, got %v", tc.wantErr, err)
+			}
+			if _, err := os.Stat(argsFile); !os.IsNotExist(err) {
+				t.Errorf("expected helm not to be called for an invalid revision")
+			}
+		})
+	}
+}
