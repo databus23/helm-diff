@@ -137,10 +137,11 @@ data:
 	t.Run("revision 0 diffs against the revision before the latest one", func(t *testing.T) {
 		argsFile := t.TempDir() + "/args"
 		setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
-		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "5")
+		t.Setenv("HELM_DIFF_STORAGE_NAMESPACE", "")
+		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "5\n")
 
 		cmd := rollbackCmd()
-		cmd.SetArgs([]string{"my-release", "0", "-n", "prod-apps"})
+		cmd.SetArgs([]string{"my-release", "0", "-n", "prod-apps", "--kube-context", "prod"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("unexpected error executing rollback command: %v", err)
 		}
@@ -149,19 +150,74 @@ data:
 		if err != nil {
 			t.Fatalf("failed to read fake helm args: %v", err)
 		}
-		if !strings.Contains(string(data), "get manifest my-release --revision 4 --namespace prod-apps") {
-			t.Errorf("expected the manifest of revision 4 to be read, got:\n%s", data)
+		argsContent := string(data)
+
+		if !strings.Contains(argsContent, "get all my-release --template {{.Release.Version}} --namespace prod-apps --kube-context prod") {
+			t.Errorf("expected the latest revision to be read with 'helm get all', got:\n%s", argsContent)
+		}
+		if !strings.Contains(argsContent, "get manifest my-release --revision 4 --namespace prod-apps --kube-context prod") {
+			t.Errorf("expected the manifest of revision 4 to be read, got:\n%s", argsContent)
 		}
 	})
 
 	t.Run("revision 0 fails when there is no previous revision", func(t *testing.T) {
-		setupFakeHelm(t, "capture_args", manifestYAML, "", "")
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
 		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "1")
 
 		cmd := rollbackCmd()
 		cmd.SetArgs([]string{"my-release", "0"})
-		if err := cmd.Execute(); err == nil {
-			t.Fatal("expected an error for a release without a previous revision")
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "release my-release has no revision before revision 1 to roll back to") {
+			t.Fatalf("expected an error for a release without a previous revision, got %v", err)
+		}
+
+		data, err := os.ReadFile(argsFile)
+		if err != nil {
+			t.Fatalf("failed to read fake helm args: %v", err)
+		}
+		if strings.Contains(string(data), "get manifest") {
+			t.Errorf("expected no manifest to be read for a release without a previous revision, got:\n%s", data)
+		}
+	})
+
+	t.Run("revision 0 fails when the latest revision cannot be read", func(t *testing.T) {
+		cases := []struct {
+			helmMode string
+			getAll   string
+			wantErr  string
+		}{
+			{helmMode: "error", getAll: "", wantErr: "chart not found"},
+			{helmMode: "capture_args", getAll: "not-a-number", wantErr: "could not read the latest revision of release my-release"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.wantErr, func(t *testing.T) {
+				setupFakeHelm(t, tc.helmMode, manifestYAML, "", "")
+				t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", tc.getAll)
+
+				cmd := rollbackCmd()
+				cmd.SetArgs([]string{"my-release", "0"})
+				err := cmd.Execute()
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("expected an error containing %q, got %v", tc.wantErr, err)
+				}
+			})
+		}
+	})
+
+	t.Run("a negative revision is rejected", func(t *testing.T) {
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
+
+		cmd := rollbackCmd()
+		cmd.SetArgs([]string{"--", "my-release", "-1"})
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "invalid release revision -1") {
+			t.Fatalf("expected an invalid revision error, got %v", err)
+		}
+		if _, err := os.Stat(argsFile); !os.IsNotExist(err) {
+			t.Errorf("expected helm not to be called for an invalid revision")
 		}
 	})
 

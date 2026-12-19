@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -79,31 +78,21 @@ func (d *rollback) backcastHelm3() error {
 	if d.includeTests {
 		excludes = []string{}
 	}
-	revision, err := strconv.Atoi(d.revisions[0])
+	revision, err := parseRevision(d.revisions[0])
 	if err != nil {
-		return fmt.Errorf("could not convert revision to a number: %w", err)
+		return err
 	}
-	if revision < 0 {
-		return fmt.Errorf("invalid release revision %d", revision)
+	// Like helm rollback, a revision of 0 means the revision before the latest one.
+	if revision == 0 {
+		if revision, err = previousRevision(d.release, storageNs, d.kubeContext); err != nil {
+			return err
+		}
 	}
 
 	// get manifest of the latest release
 	releaseResponse, err := getRelease(d.release, 0, storageNs, d.kubeContext)
-
 	if err != nil {
 		return err
-	}
-
-	// Like helm rollback, revision 0 means the revision before the latest one.
-	if revision == 0 {
-		latest, err := getLatestRevision(d.release, storageNs, d.kubeContext)
-		if err != nil {
-			return err
-		}
-		if latest < 2 {
-			return fmt.Errorf("release %s has no revision before revision %d to roll back to", d.release, latest)
-		}
-		revision = latest - 1
 	}
 
 	// get manifest of the release to rollback
@@ -132,4 +121,17 @@ func (d *rollback) backcastHelm3() error {
 	}
 
 	return nil
+}
+
+// previousRevision returns the revision helm rollback rolls back to when it is
+// asked for revision 0: the one before the latest revision of the release.
+func previousRevision(release, namespace, kubeContext string) (int, error) {
+	latest, err := getLatestRevision(release, namespace, kubeContext)
+	if err != nil {
+		return 0, err
+	}
+	if latest < 2 {
+		return 0, fmt.Errorf("release %s has no revision before revision %d to roll back to", release, latest)
+	}
+	return latest - 1, nil
 }

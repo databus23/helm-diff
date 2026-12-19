@@ -161,4 +161,15 @@ func TestFakeHelmVersionOutput(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, out)
 	})
+
+	t.Run("get all prints HELM_DIFF_FAKE_GET_ALL_OUTPUT when set", func(t *testing.T) {
+		t.Setenv("HELM_DIFF_FAKE_HELM", "1")
+		t.Setenv("HELM_DIFF_FAKE_HELM_MODE", "default")
+		t.Setenv("HELM_DIFF_FAKE_GET_ALL_OUTPUT", "5\n")
+		t.Setenv("HELM_DIFF_FAKE_OUTPUT", "manifest-output")
+
+		out, err := exec.Command(exe, "get", "all", "my-release", "--template", "{{.Release.Version}}").CombinedOutput()
+		require.NoError(t, err)
+		require.Equal(t, "5\n", string(out))
+	})
 }
