@@ -111,9 +111,16 @@ func printDyffReport(r *Report, to io.Writer) {
 		_ = os.Remove(newFile.Name())
 	}()
 
+	var suppressed []ReportEntry
 	for _, entry := range r.Entries {
 		_, _ = currentFile.WriteString("---\n")
 		_, _ = newFile.WriteString("---\n")
+		if containsKind(entry.SuppressedKinds, entry.Kind) {
+			// Like the other outputs, do not show the content of a kind that
+			// --suppress hides: dyff drops the empty document.
+			suppressed = append(suppressed, entry)
+			continue
+		}
 		for _, record := range entry.Diffs {
 			switch record.Delta {
 			case difflib.Common:
@@ -153,6 +160,10 @@ func printDyffReport(r *Report, to io.Writer) {
 		_, _ = fmt.Fprintln(to, key)
 	}
 	_ = reportWriter.WriteReport(to)
+	for _, entry := range suppressed {
+		_, _ = fmt.Fprintln(to, entry.Key)
+		printDiffRecords(entry.SuppressedKinds, entry.Kind, entry.Context, entry.Diffs, to)
+	}
 }
 
 // singleChangedEntryKey returns the resource identity that dyff would omit:
@@ -163,8 +174,17 @@ func printDyffReport(r *Report, to io.Writer) {
 // fully suppressed change still names its resource like the other reporters
 // do. It returns an empty string whenever more than one entry carries diffs,
 // because dyff prints the root description for each document in that case.
+// Entries of a kind hidden by --suppress are left out: dyff does not see their
+// content, and printDyffReport names them after the report.
 func singleChangedEntryKey(entries []ReportEntry) string {
 	var single *ReportEntry
+	var unsuppressed []ReportEntry
+	for _, entry := range entries {
+		if !containsKind(entry.SuppressedKinds, entry.Kind) {
+			unsuppressed = append(unsuppressed, entry)
+		}
+	}
+	entries = unsuppressed
 	for i := range entries {
 		if len(entries[i].Diffs) == 0 {
 			continue

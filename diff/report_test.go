@@ -315,3 +315,49 @@ func TestPrintDyffReportEmpty(t *testing.T) {
 	output := buf.String()
 	require.Equal(t, "\n", output)
 }
+
+func TestPrintDyffReportHidesSuppressedKinds(t *testing.T) {
+	suppressedEntry := ReportEntry{
+		Key:             "default, app-config, ConfigMap (v1)",
+		SuppressedKinds: []string{"ConfigMap"},
+		Kind:            "ConfigMap",
+		ChangeType:      "MODIFY",
+		Context:         -1,
+		Diffs: []difflib.DiffRecord{
+			{Payload: "apiVersion: v1", Delta: difflib.Common},
+			{Payload: "kind: ConfigMap", Delta: difflib.Common},
+			{Payload: "metadata:", Delta: difflib.Common},
+			{Payload: "  name: app-config", Delta: difflib.Common},
+			{Payload: "data:", Delta: difflib.Common},
+			{Payload: "  password: old-value", Delta: difflib.LeftOnly},
+			{Payload: "  password: new-value", Delta: difflib.RightOnly},
+		},
+	}
+	changedEntry := ReportEntry{
+		Key:             "default, nginx, Deployment (apps)",
+		SuppressedKinds: []string{"ConfigMap"},
+		Kind:            "Deployment",
+		ChangeType:      "MODIFY",
+		Context:         -1,
+		Diffs: []difflib.DiffRecord{
+			{Payload: "apiVersion: apps/v1", Delta: difflib.Common},
+			{Payload: "kind: Deployment", Delta: difflib.Common},
+			{Payload: "metadata:", Delta: difflib.Common},
+			{Payload: "  name: nginx", Delta: difflib.Common},
+			{Payload: "spec:", Delta: difflib.Common},
+			{Payload: "  replicas: 2", Delta: difflib.LeftOnly},
+			{Payload: "  replicas: 3", Delta: difflib.RightOnly},
+		},
+	}
+
+	var buf bytes.Buffer
+	printDyffReport(&Report{Entries: []ReportEntry{suppressedEntry, changedEntry}}, &buf)
+	output := buf.String()
+	require.NotContains(t, output, "old-value", "The content of a suppressed kind must not be shown")
+	require.NotContains(t, output, "new-value", "The content of a suppressed kind must not be shown")
+	require.Contains(t, output, "Changes suppressed on sensitive content of type ConfigMap")
+	require.Contains(t, output, "default, app-config, ConfigMap (v1)")
+	require.True(t, strings.HasPrefix(output, "default, nginx, Deployment (apps)\n"),
+		"The only shown change must lead the output with its identity")
+	require.Contains(t, output, "+ 3")
+}
