@@ -2,6 +2,7 @@ package diff
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -417,4 +418,137 @@ func TestPrintDyffReportNamesSuppressedEntryWithItsChangeType(t *testing.T) {
 	require.Contains(t, output, "Changes suppressed on sensitive content of type Secret")
 	require.Contains(t, output, "default, db-credentials, Secret (v1) has been removed:",
 		"A removed resource of a suppressed kind must still be reported as removed, like in the diff output")
+}
+
+// multilineConfigEntry returns a changed ConfigMap whose data value is a
+// multiline string of 16 lines: line 9 changes its timeout, and the 8 lines
+// before and after it stay the same. The text of line i is "line 0i", for
+// example "line 04", so that it is not part of the text of another line.
+func multilineConfigEntry() ReportEntry {
+	diffs := []difflib.DiffRecord{
+		{Payload: "apiVersion: v1", Delta: difflib.Common},
+		{Payload: "kind: ConfigMap", Delta: difflib.Common},
+		{Payload: "metadata:", Delta: difflib.Common},
+		{Payload: "  name: app-config", Delta: difflib.Common},
+		{Payload: "data:", Delta: difflib.Common},
+		{Payload: "  config.yaml: |", Delta: difflib.Common},
+	}
+	line := func(i int) string { return fmt.Sprintf("    line %02d", i) }
+	for i := 1; i <= 8; i++ {
+		diffs = append(diffs, difflib.DiffRecord{Payload: line(i), Delta: difflib.Common})
+	}
+	diffs = append(diffs,
+		difflib.DiffRecord{Payload: "    timeout: 30", Delta: difflib.LeftOnly},
+		difflib.DiffRecord{Payload: "    timeout: 60", Delta: difflib.RightOnly})
+	for i := 9; i <= 16; i++ {
+		diffs = append(diffs, difflib.DiffRecord{Payload: line(i), Delta: difflib.Common})
+	}
+	return ReportEntry{
+		Key:        "default, app-config, ConfigMap (v1)",
+		Kind:       "ConfigMap",
+		ChangeType: "MODIFY",
+		Context:    -1,
+		Diffs:      diffs,
+	}
+}
+
+func TestPrintDyffReportPassesContextToMultilineValueChanges(t *testing.T) {
+	// lines returns the texts of the lines in the given ranges, each given
+	// as a first and a last line number, both included.
+	lines := func(numbers ...int) (lines []string) {
+		for i := 0; i < len(numbers); i += 2 {
+			for n := numbers[i]; n <= numbers[i+1]; n++ {
+				lines = append(lines, fmt.Sprintf("line %02d", n))
+			}
+		}
+		return lines
+	}
+
+	tests := []struct {
+		name string
+		// The --context setting the report is generated with.
+		context int
+		// The unchanged lines dyff shows and hides around the changed line
+		// inside the data value, and the number of places that name the
+		// hidden lines.
+		shown, hidden []string
+		hiddenNamed   int
+	}{
+		{
+			name:    "the default leaves the output as it is",
+			context: -1,
+			hidden:  lines(1, 16),
+		},
+		{
+			name:    "no context hides every unchanged line",
+			context: 0,
+			hidden:  lines(1, 16),
+		},
+		{
+			name:        "the context is the number of unchanged lines shown around the change",
+			context:     3,
+			shown:       lines(1, 3, 6, 11, 14, 16),
+			hidden:      lines(4, 5, 12, 13),
+			hiddenNamed: 2,
+		},
+		{
+			name:    "a context that covers the whole value shows all lines",
+			context: 8,
+			shown:   lines(1, 16),
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// The entry carries the default context in every case: the context
+			// shown is the one of the report, which is the --context setting.
+			report := &Report{
+				Entries:       []ReportEntry{multilineConfigEntry()},
+				outputContext: test.context,
+			}
+			setupDyffReport(report)
+
+			var buf bytes.Buffer
+			printDyffReport(report, &buf)
+			output := buf.String()
+
+			require.Contains(t, output, "value change in multiline text")
+			require.Contains(t, output, "timeout: 30")
+			require.Contains(t, output, "timeout: 60")
+			for _, line := range test.shown {
+				require.Contains(t, output, line)
+			}
+			for _, line := range test.hidden {
+				require.NotContains(t, output, line)
+			}
+			require.Equal(t, test.hiddenNamed, strings.Count(output, "unchanged)]"),
+				"The lines hidden between the shown ones must be named")
+		})
+	}
+}
+
+func TestPrintDyffReportKeepsContextWithOwnershipChanges(t *testing.T) {
+	// Ownership changes are entries without context, which the report lists
+	// first. They must not decide the context of the resource changes.
+	ownershipEntry := ReportEntry{
+		Key:        "default, foobar, ConfigMap (v1)",
+		ChangeType: changeTypeOwnership,
+		Context:    0,
+		Diffs: []difflib.DiffRecord{
+			{Payload: "default/oldfoobar", Delta: difflib.LeftOnly},
+			{Payload: "default/foobar", Delta: difflib.RightOnly},
+		},
+	}
+	report := &Report{
+		Entries:       []ReportEntry{ownershipEntry, multilineConfigEntry()},
+		outputContext: 3,
+	}
+	setupDyffReport(report)
+
+	var buf bytes.Buffer
+	printDyffReport(report, &buf)
+	output := buf.String()
+
+	require.Contains(t, output, "line 03")
+	require.NotContains(t, output, "line 04")
 }

@@ -24,6 +24,10 @@ type Report struct {
 	Entries     []ReportEntry
 	mode        string
 	findRenames float32
+	// outputContext is the --context setting: the number of unchanged lines
+	// the output shows around a change, -1 for all of them. The entries carry
+	// it as well, except for the ownership changes, which have no context.
+	outputContext int
 	// diffToolCommand is the external diff tool command, resolved once when
 	// the report is generated (Options.configuredDiffToolCommand); it is empty
 	// when the built-in renderers are in use. Printing never re-reads the
@@ -124,9 +128,7 @@ func printDyffReport(r *Report, to io.Writer) {
 	}()
 
 	var hidden []ReportEntry
-	context := -1
 	for _, entry := range r.Entries {
-		context = entry.Context
 		if !dyffShows(entry) {
 			hidden = append(hidden, entry)
 			continue
@@ -160,9 +162,10 @@ func printDyffReport(r *Report, to io.Writer) {
 	}
 	report, _ := dyff.CompareInputFiles(currentInputFile, newInputFile, compareOptions...)
 	reportWriter := &dyff.HumanReport{
-		Report:               report,
-		OmitHeader:           true,
-		MinorChangeThreshold: 0.1,
+		Report:                report,
+		OmitHeader:            true,
+		MinorChangeThreshold:  0.1,
+		MultilineContextLines: multilineContextLines(r.outputContext),
 	}
 	// dyff only prints the per-document root description when it compares
 	// more than one document, so a report with a single changed resource
@@ -171,11 +174,6 @@ func printDyffReport(r *Report, to io.Writer) {
 	if key := singleChangedEntryKey(r.Entries); key != "" {
 		_, _ = fmt.Fprintln(to, key)
 	}
-
-	if context != -1 {
-		reportWriter.MultilineContextLines = context
-	}
-
 	_ = reportWriter.WriteReport(to)
 	// Report the changes dyff was not given, so that a hidden change is not
 	// mistaken for the absence of a change.
@@ -207,6 +205,18 @@ func singleChangedEntryKey(entries []ReportEntry) string {
 		return ""
 	}
 	return single.Key
+}
+
+// multilineContextLines returns the number of unchanged lines dyff shows
+// around a change inside a multiline value, which is what --context asks
+// for. dyff shows none unless given a positive number and has no setting for
+// all of them, so the default of --context, which shows all unchanged lines
+// in the diff output, leaves the dyff output as it is, as does 0.
+func multilineContextLines(context int) int {
+	if context > 0 {
+		return context
+	}
+	return 0
 }
 
 // addEntry: stores diff changes. manifestKey is the resource identity of

@@ -125,7 +125,11 @@ func ManifestReport(oldIndex, newIndex map[string]*manifest.MappingResult, optio
 }
 
 func generateReport(oldIndex, newIndex map[string]*manifest.MappingResult, newOwnedReleases map[string]OwnershipDiff, options *Options) (bool, *Report, error) {
-	report := Report{findRenames: options.FindRenames, diffToolCommand: options.configuredDiffToolCommand()}
+	report := Report{
+		findRenames:     options.FindRenames,
+		outputContext:   options.OutputContext,
+		diffToolCommand: options.configuredDiffToolCommand(),
+	}
 	if options.DiffTool() {
 		// A configured diff tool replaces whatever built-in output was selected.
 		setupDiffToolReport(&report)
