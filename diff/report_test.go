@@ -131,13 +131,18 @@ func TestPrintDyffReportSingleChangeWithSuppressedEntryIncludesResourceIdentity(
 		},
 	}
 
+	report := &Report{Entries: []ReportEntry{suppressedEntry, changedEntry}}
+	setupDyffReport(report)
+
 	var buf bytes.Buffer
-	printDyffReport(&Report{Entries: []ReportEntry{suppressedEntry, changedEntry}}, &buf)
+	printDyffReport(report, &buf)
 	output := buf.String()
 	require.True(t, strings.HasPrefix(output, "default, heat-trusts, Job (batch)\n"),
 		"A fully suppressed entry yields an empty document that dyff drops, so the changed entry is still a single-document comparison and must lead the output with its identity")
 	require.Contains(t, output, "spec.parallelism")
 	require.Contains(t, output, "+ 2")
+	require.Contains(t, output, "default, heat-trusts-config, ConfigMap (v1) has changed, but diff is empty after suppression.",
+		"An entry without diff records is not given to dyff, so it must be named after the report like the diff output does")
 }
 
 func TestPrintDyffReportOnlySuppressedEntryStillNamesResource(t *testing.T) {
@@ -150,9 +155,10 @@ func TestPrintDyffReportOnlySuppressedEntryStillNamesResource(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
+	setupDyffReport(report)
 	printDyffReport(report, &buf)
 	output := buf.String()
-	require.Contains(t, output, "default, heat-trusts-config, ConfigMap (v1)",
+	require.Contains(t, output, "default, heat-trusts-config, ConfigMap (v1) has changed, but diff is empty after suppression.",
 		"Expected a sole fully suppressed entry to still name its resource, like the other output formats")
 }
 
@@ -350,14 +356,65 @@ func TestPrintDyffReportHidesSuppressedKinds(t *testing.T) {
 		},
 	}
 
+	report := &Report{Entries: []ReportEntry{suppressedEntry, changedEntry}}
+	setupDyffReport(report)
+
 	var buf bytes.Buffer
-	printDyffReport(&Report{Entries: []ReportEntry{suppressedEntry, changedEntry}}, &buf)
+	printDyffReport(report, &buf)
 	output := buf.String()
 	require.NotContains(t, output, "old-value", "The content of a suppressed kind must not be shown")
 	require.NotContains(t, output, "new-value", "The content of a suppressed kind must not be shown")
 	require.Contains(t, output, "Changes suppressed on sensitive content of type ConfigMap")
-	require.Contains(t, output, "default, app-config, ConfigMap (v1)")
+	require.Contains(t, output, "default, app-config, ConfigMap (v1) has changed:",
+		"The suppressed entry must be named after the report with its change type")
+	require.Equal(t, 1, strings.Count(output, "default, app-config, ConfigMap (v1)"),
+		"The suppressed entry must be named exactly once")
 	require.True(t, strings.HasPrefix(output, "default, nginx, Deployment (apps)\n"),
 		"The only shown change must lead the output with its identity")
 	require.Contains(t, output, "+ 3")
+}
+
+func TestPrintDyffReportNamesSuppressedEntryWithItsChangeType(t *testing.T) {
+	removedEntry := ReportEntry{
+		Key:             "default, db-credentials, Secret (v1)",
+		SuppressedKinds: []string{"Secret"},
+		Kind:            "Secret",
+		ChangeType:      "REMOVE",
+		Context:         -1,
+		Diffs: []difflib.DiffRecord{
+			{Payload: "apiVersion: v1", Delta: difflib.LeftOnly},
+			{Payload: "kind: Secret", Delta: difflib.LeftOnly},
+			{Payload: "metadata:", Delta: difflib.LeftOnly},
+			{Payload: "  name: db-credentials", Delta: difflib.LeftOnly},
+			{Payload: "data:", Delta: difflib.LeftOnly},
+			{Payload: "  password: old-value", Delta: difflib.LeftOnly},
+		},
+	}
+	changedEntry := ReportEntry{
+		Key:             "default, nginx, Deployment (apps)",
+		SuppressedKinds: []string{"Secret"},
+		Kind:            "Deployment",
+		ChangeType:      "MODIFY",
+		Context:         -1,
+		Diffs: []difflib.DiffRecord{
+			{Payload: "apiVersion: apps/v1", Delta: difflib.Common},
+			{Payload: "kind: Deployment", Delta: difflib.Common},
+			{Payload: "metadata:", Delta: difflib.Common},
+			{Payload: "  name: nginx", Delta: difflib.Common},
+			{Payload: "spec:", Delta: difflib.Common},
+			{Payload: "  replicas: 2", Delta: difflib.LeftOnly},
+			{Payload: "  replicas: 3", Delta: difflib.RightOnly},
+		},
+	}
+
+	report := &Report{Entries: []ReportEntry{removedEntry, changedEntry}}
+	setupDyffReport(report)
+
+	var buf bytes.Buffer
+	printDyffReport(report, &buf)
+	output := buf.String()
+	require.NotContains(t, output, "old-value", "The content of a suppressed kind must not be shown")
+	require.Contains(t, output, "Changes suppressed on sensitive content of type Secret")
+	require.Contains(t, output, "default, db-credentials, Secret (v1) has been removed:",
+		"A removed resource of a suppressed kind must still be reported as removed, like in the diff output")
 }
