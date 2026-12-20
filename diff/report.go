@@ -99,6 +99,18 @@ func (r *Report) setupReportFormat(format string) {
 
 func setupDyffReport(r *Report) {
 	r.format.output = printDyffReport
+	// The entries dyff is not given are named after its report, with the same
+	// header the diff output prints for them.
+	r.format.changestyles = diffChangeStyles()
+}
+
+// dyffShows reports whether an entry is handed to dyff for comparison. An
+// entry of a kind hidden by --suppress is left out, so that dyff never sees
+// its content. So is an entry without diff records: it would only yield an
+// empty document, which dyff drops. printDyffReport names both after the
+// report instead.
+func dyffShows(entry ReportEntry) bool {
+	return !containsKind(entry.SuppressedKinds, entry.Kind) && len(entry.Diffs) > 0
 }
 
 func printDyffReport(r *Report, to io.Writer) {
@@ -111,7 +123,12 @@ func printDyffReport(r *Report, to io.Writer) {
 		_ = os.Remove(newFile.Name())
 	}()
 
+	var hidden []ReportEntry
 	for _, entry := range r.Entries {
+		if !dyffShows(entry) {
+			hidden = append(hidden, entry)
+			continue
+		}
 		_, _ = currentFile.WriteString("---\n")
 		_, _ = newFile.WriteString("---\n")
 		for _, record := range entry.Diffs {
@@ -153,20 +170,25 @@ func printDyffReport(r *Report, to io.Writer) {
 		_, _ = fmt.Fprintln(to, key)
 	}
 	_ = reportWriter.WriteReport(to)
+	// Report the changes dyff was not given, so that a hidden change is not
+	// mistaken for the absence of a change.
+	for _, entry := range hidden {
+		r.printEntry(entry, to)
+	}
 }
 
 // singleChangedEntryKey returns the resource identity that dyff would omit:
-// the key of the only entry carrying diff records. Entries without diff
-// records (fully suppressed changes) only produce empty documents, which dyff
-// drops, so they do not turn the comparison into a multi-document one. When
-// no entry has diff records, the key of a sole entry is returned so that a
-// fully suppressed change still names its resource like the other reporters
-// do. It returns an empty string whenever more than one entry carries diffs,
-// because dyff prints the root description for each document in that case.
+// the key of the only entry it shows. dyff prints the per-document root
+// description only when it compares more than one document, so a report with
+// a single shown resource would come out without any resource identity, unlike
+// the other output formats. It returns an empty string when no entry or more
+// than one entry is shown: printDyffReport names the entries dyff does not
+// show after the report, and with several shown resources dyff names each
+// document itself.
 func singleChangedEntryKey(entries []ReportEntry) string {
 	var single *ReportEntry
 	for i := range entries {
-		if len(entries[i].Diffs) == 0 {
+		if !dyffShows(entries[i]) {
 			continue
 		}
 		if single != nil {
@@ -174,13 +196,10 @@ func singleChangedEntryKey(entries []ReportEntry) string {
 		}
 		single = &entries[i]
 	}
-	if single != nil {
-		return single.Key
+	if single == nil {
+		return ""
 	}
-	if len(entries) == 1 {
-		return entries[0].Key
-	}
-	return ""
+	return single.Key
 }
 
 // addEntry: stores diff changes. manifestKey is the resource identity of
@@ -213,25 +232,36 @@ func (r *Report) clean() {
 // setup report for default output: diff
 func setupDiffReport(r *Report) {
 	r.format.output = printDiffReport
-	r.format.changestyles = make(map[string]ChangeStyle)
-	r.format.changestyles[changeTypeAdd] = ChangeStyle{color: "green", message: "has been added:"}
-	r.format.changestyles[changeTypeRemove] = ChangeStyle{color: "red", message: "has been removed:"}
-	r.format.changestyles[changeTypeModify] = ChangeStyle{color: "yellow", message: "has changed:"}
-	r.format.changestyles[changeTypeOwnership] = ChangeStyle{color: "magenta", message: "changed ownership:"}
-	r.format.changestyles[changeTypeModifySuppressed] = ChangeStyle{color: "blue+h", message: "has changed, but diff is empty after suppression."}
+	r.format.changestyles = diffChangeStyles()
+}
+
+// diffChangeStyles returns the change styles of the outputs that report an
+// entry with a message: the resource key, colored like the change and
+// followed by the message, introduces its diff records.
+func diffChangeStyles() map[string]ChangeStyle {
+	return map[string]ChangeStyle{
+		changeTypeAdd:              {color: "green", message: "has been added:"},
+		changeTypeRemove:           {color: "red", message: "has been removed:"},
+		changeTypeModify:           {color: "yellow", message: "has changed:"},
+		changeTypeOwnership:        {color: "magenta", message: "changed ownership:"},
+		changeTypeModifySuppressed: {color: "blue+h", message: "has changed, but diff is empty after suppression."},
+	}
 }
 
 // print report for default output: diff
 func printDiffReport(r *Report, to io.Writer) {
 	for _, entry := range r.Entries {
-		_, _ = fmt.Fprintf(
-			to,
-			ansi.Color("%s %s", r.format.changestyles[entry.ChangeType].color)+"\n",
-			entry.Key,
-			r.format.changestyles[entry.ChangeType].message,
-		)
-		printDiffRecords(entry.SuppressedKinds, entry.Kind, entry.Context, entry.Diffs, to)
+		r.printEntry(entry, to)
 	}
+}
+
+// printEntry reports an entry the way the diff output does: the resource key
+// with the message of its change type, followed by its diff records. An entry
+// of a kind hidden by --suppress is reduced to the suppression notice.
+func (r *Report) printEntry(entry ReportEntry, to io.Writer) {
+	style := r.format.changestyles[entry.ChangeType]
+	_, _ = fmt.Fprintf(to, ansi.Color("%s %s", style.color)+"\n", entry.Key, style.message)
+	printDiffRecords(entry.SuppressedKinds, entry.Kind, entry.Context, entry.Diffs, to)
 }
 
 // setup report for simple output.
