@@ -9,6 +9,9 @@ on:
     branches: [ master ]
     paths-ignore: [ '**.md' ]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
@@ -16,6 +19,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
