@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 			} else {
 				fmt.Print(os.Getenv("HELM_DIFF_FAKE_OUTPUT_2"))
 			}
-		case "capture_args", "unreleased":
+		case "capture_args", "unreleased", "dependency_error":
 			argsFile := os.Getenv("HELM_DIFF_FAKE_ARGS_FILE")
 			if argsFile != "" {
 				f, err := os.OpenFile(argsFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
@@ -96,6 +96,13 @@ func TestMain(m *testing.M) {
 			// `helm get` fails the way helm does when the release does not exist.
 			if mode == "unreleased" && len(os.Args) > 1 && os.Args[1] == "get" {
 				fmt.Fprintln(os.Stderr, "Error: release: not found")
+				os.Exit(1)
+			}
+			// "dependency_error" captures the args like "capture_args", but
+			// `helm dependency update` fails the way helm does when the chart is
+			// not an unpacked chart in the local file system.
+			if mode == "dependency_error" && len(os.Args) > 2 && os.Args[1] == "dependency" && os.Args[2] == "update" {
+				fmt.Fprintln(os.Stderr, "Error: only unpacked charts can be updated")
 				os.Exit(1)
 			}
 			printFakeHelmOutput()
@@ -171,5 +178,20 @@ func TestFakeHelmVersionOutput(t *testing.T) {
 		out, err := exec.Command(exe, "get", "all", "my-release", "--template", "{{.Release.Version}}").CombinedOutput()
 		require.NoError(t, err)
 		require.Equal(t, "5\n", string(out))
+	})
+
+	t.Run("dependency_error fails helm dependency update on stderr", func(t *testing.T) {
+		t.Setenv("HELM_DIFF_FAKE_HELM", "1")
+		t.Setenv("HELM_DIFF_FAKE_HELM_MODE", "dependency_error")
+		t.Setenv("HELM_DIFF_FAKE_OUTPUT", "manifest-output")
+
+		out, err := exec.Command(exe, "dependency", "update", "my-chart").CombinedOutput()
+		require.Error(t, err)
+		require.Equal(t, "Error: only unpacked charts can be updated\n", string(out))
+
+		// Any other invocation behaves like in the "capture_args" mode.
+		out, err = exec.Command(exe, "get", "manifest", "my-release").CombinedOutput()
+		require.NoError(t, err)
+		require.Equal(t, "manifest-output", string(out))
 	})
 }

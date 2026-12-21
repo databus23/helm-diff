@@ -163,6 +163,7 @@ Flags:
   -a, --api-versions stringArray                  Kubernetes api versions used for Capabilities.APIVersions
       --color                                     color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
   -C, --context int                               output NUM lines of context around changes (default -1)
+      --dependency-update[=true|false]            update the chart dependencies before diffing, by running "helm dependency update" on the chart
       --detailed-exitcode[=true|false]            return a non-zero exit code when there are changes
       --devel[=true|false]                        use development versions, too. Equivalent to version '>0.0.0-0'. If --version is set, this is ignored.
       --diff-tool string                          command used to compare the manifests instead of the built-in --output renderers (can also be set via the env var HELM_DIFF_TOOL). The old and the new manifest file paths are appended as the last two arguments
@@ -509,6 +510,7 @@ Flags:
       --allow-unreleased[=true|false]             enables diffing of releases that are not yet deployed via Helm
   -a, --api-versions stringArray                  Kubernetes api versions used for Capabilities.APIVersions
   -C, --context int                               output NUM lines of context around changes (default -1)
+      --dependency-update[=true|false]            update the chart dependencies before diffing, by running "helm dependency update" on the chart
       --detailed-exitcode[=true|false]            return a non-zero exit code when there are changes
       --devel[=true|false]                        use development versions, too. Equivalent to version '>0.0.0-0'. If --version is set, this is ignored.
       --diff-tool string                          command used to compare the manifests instead of the built-in --output renderers (can also be set via the env var HELM_DIFF_TOOL). The old and the new manifest file paths are appended as the last two arguments

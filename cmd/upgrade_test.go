@@ -285,6 +285,162 @@ func TestUpgradeCommand_StorageNamespaceFlag(t *testing.T) {
 	}
 }
 
+func TestUpgradeCommand_DependencyUpdateFlag(t *testing.T) {
+	cmd := newChartCommand()
+	f := cmd.Flags()
+
+	flag := f.Lookup("dependency-update")
+	if flag == nil {
+		t.Fatal("expected flag --dependency-update to be registered")
+	}
+	if flag.DefValue != "false" {
+		t.Errorf("expected --dependency-update to default to false, got %q", flag.DefValue)
+	}
+
+	if err := cmd.ParseFlags([]string{"--dependency-update"}); err != nil {
+		t.Fatalf("unexpected error parsing flags: %v", err)
+	}
+	enabled, err := f.GetBool("dependency-update")
+	if err != nil || !enabled {
+		t.Errorf("expected --dependency-update to be enabled, got %t (err: %v)", enabled, err)
+	}
+}
+
+func TestUpdateDependencies(t *testing.T) {
+	report := "Hang tight while we grab the latest from your chart repositories...\nSaving 2 charts\nDeleting outdated charts\n"
+
+	t.Run("writes the progress report of helm to stderr and keeps stdout free for the diff", func(t *testing.T) {
+		setupFakeHelm(t, "capture_args", report, "", "")
+		d := &diffCmd{chart: "my-chart"}
+
+		var err error
+		stdout, stdoutErr := captureStdout(func() {
+			stderr, stderrErr := captureStderr(func() {
+				err = d.updateDependencies()
+			})
+			require.NoError(t, stderrErr)
+			require.Equal(t, report, stderr)
+		})
+		require.NoError(t, stdoutErr)
+		require.NoError(t, err)
+		require.Empty(t, stdout)
+	})
+
+	t.Run("runs helm dependency update on the chart with the chart flags", func(t *testing.T) {
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, "capture_args", report, argsFile, "")
+		d := &diffCmd{chart: "my-chart", insecureSkipTLSVerify: true}
+
+		require.NoError(t, d.updateDependencies())
+
+		args, err := os.ReadFile(argsFile)
+		require.NoError(t, err)
+		require.Equal(t, "dependency update my-chart --insecure-skip-tls-verify\n", string(args))
+	})
+
+	t.Run("fails with the reason of helm when the update fails", func(t *testing.T) {
+		setupFakeHelm(t, "dependency_error", report, "", "")
+		d := &diffCmd{chart: "my-chart"}
+
+		err := d.updateDependencies()
+		require.ErrorContains(t, err, `Failed to update the dependencies of chart "my-chart": exit status 1: Error: only unpacked charts can be updated`)
+	})
+}
+
+func TestUpgradeCommand_Execution_DependencyUpdate(t *testing.T) {
+	manifestYAML := `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-config
+  namespace: default
+data:
+  key: value
+`
+
+	// runDiff runs the command against the fake helm in the given mode and
+	// returns the invocations of the fake helm, one per line, with the path of
+	// the chart replaced by "<chart>" to keep the assertions readable.
+	runDiff := func(t *testing.T, mode string, flags ...string) ([]string, error) {
+		t.Helper()
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, mode, manifestYAML, argsFile, "")
+
+		chartDir := t.TempDir()
+		cmd := newChartCommand()
+		cmd.SetArgs(append([]string{"my-release", chartDir}, flags...))
+		err := cmd.Execute()
+
+		data, readErr := os.ReadFile(argsFile)
+		if readErr != nil {
+			t.Fatalf("failed to read fake helm args: %v", readErr)
+		}
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		for i, line := range lines {
+			lines[i] = strings.ReplaceAll(line, chartDir, "<chart>")
+		}
+		return lines, err
+	}
+	// indexOf returns the index of the first invocation that starts with the
+	// given prefix, or -1 when there is none.
+	indexOf := func(lines []string, prefix string) int {
+		return slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, prefix) })
+	}
+
+	t.Run("the dependencies are not updated without the flag", func(t *testing.T) {
+		lines, err := runDiff(t, "capture_args")
+		require.NoError(t, err)
+
+		if i := indexOf(lines, "dependency update"); i != -1 {
+			t.Errorf("expected no 'helm dependency update', got %q", lines[i])
+		}
+		if indexOf(lines, "template my-release <chart>") == -1 {
+			t.Errorf("expected the chart to be rendered, got:\n%s", strings.Join(lines, "\n"))
+		}
+	})
+
+	t.Run("the dependencies are updated once, with the chart flags, before the release is read and the chart is rendered", func(t *testing.T) {
+		lines, err := runDiff(t, "capture_args", "--dependency-update", "--insecure-skip-tls-verify")
+		require.NoError(t, err)
+
+		update := indexOf(lines, "dependency update <chart> --insecure-skip-tls-verify")
+		if update == -1 {
+			t.Fatalf("expected 'helm dependency update' with the chart flags, got:\n%s", strings.Join(lines, "\n"))
+		}
+		count := 0
+		for _, line := range lines {
+			if strings.HasPrefix(line, "dependency update ") {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("expected 'helm dependency update' to run once, got %d times:\n%s", count, strings.Join(lines, "\n"))
+		}
+		for _, step := range []string{"get manifest my-release", "template my-release <chart>"} {
+			if i := indexOf(lines, step); i == -1 {
+				t.Errorf("expected %q after 'helm dependency update', got:\n%s", step, strings.Join(lines, "\n"))
+			} else if i < update {
+				t.Errorf("expected %q after 'helm dependency update', got it before:\n%s", step, strings.Join(lines, "\n"))
+			}
+		}
+	})
+
+	t.Run("a failed update aborts before the release is read and the chart is rendered", func(t *testing.T) {
+		lines, err := runDiff(t, "dependency_error", "--dependency-update")
+		require.ErrorContains(t, err, "Failed to update the dependencies of chart ")
+		require.ErrorContains(t, err, "Error: only unpacked charts can be updated")
+
+		if indexOf(lines, "dependency update <chart>") == -1 {
+			t.Errorf("expected 'helm dependency update' to run, got:\n%s", strings.Join(lines, "\n"))
+		}
+		for _, step := range []string{"get manifest", "template "} {
+			if i := indexOf(lines, step); i != -1 {
+				t.Errorf("expected no %q after a failed 'helm dependency update', got:\n%s", step, strings.Join(lines, "\n"))
+			}
+		}
+	})
+}
+
 func TestUpgradeCommand_Execution_StorageNamespace(t *testing.T) {
 	manifestYAML := `---
 apiVersion: v1

@@ -582,3 +582,38 @@ func TestHelmGetArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestHelmDependencyUpdateArgs(t *testing.T) {
+	cases := []struct {
+		name                  string
+		chart                 string
+		insecureSkipTLSVerify bool
+		expected              []string
+	}{
+		{
+			name:     "without the TLS skip",
+			chart:    "my-chart",
+			expected: []string{"dependency", "update", "my-chart"},
+		},
+		{
+			name:                  "with the TLS skip",
+			chart:                 "my-chart",
+			insecureSkipTLSVerify: true,
+			expected:              []string{"dependency", "update", "my-chart", "--insecure-skip-tls-verify"},
+		},
+		{
+			name:     "a chart path with spaces is passed as a single argument",
+			chart:    "/tmp/my charts/app",
+			expected: []string{"dependency", "update", "/tmp/my charts/app"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual := helmDependencyUpdateArgs(tc.chart, tc.insecureSkipTLSVerify)
+			if d := cmp.Diff(tc.expected, actual); d != "" {
+				t.Errorf("unexpected diff: %s", d)
+			}
+		})
+	}
+}
