@@ -42,6 +42,38 @@ func TestCaptureStdout(t *testing.T) {
 	require.Equal(t, "test", output)
 }
 
+func captureStderr(f func()) (string, error) {
+	old := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		return "", err
+	}
+	os.Stderr = w
+
+	defer func() {
+		os.Stderr = old
+	}()
+
+	f()
+
+	w.Close()
+
+	var buf bytes.Buffer
+	_, err = io.Copy(&buf, r)
+	if err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+func TestCaptureStderr(t *testing.T) {
+	output, err := captureStderr(func() {
+		_, _ = os.Stderr.Write([]byte("test"))
+	})
+	require.NoError(t, err)
+	require.Equal(t, "test", output)
+}
+
 func TestIsDebug(t *testing.T) {
 	tests := []struct {
 		name     string
