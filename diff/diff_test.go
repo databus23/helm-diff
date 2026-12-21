@@ -3,7 +3,9 @@ package diff
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/aryann/difflib"
@@ -1345,6 +1347,28 @@ default, foobar, ConfigMap (v1) has changed:
 +   key1: newValue1
 
 `, buf1.String())
+	})
+
+	t.Run("OnChangeOwnershipOfSeveralResourcesIsSorted", func(t *testing.T) {
+		diffOptions := Options{OutputFormat: "diff", OutputContext: 10, SuppressedKinds: []string{}, SuppressedOutputLineRegex: []string{}}
+
+		newOwnedReleases := map[string]OwnershipDiff{}
+		var want strings.Builder
+		for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+			key := "default, " + name + ", ConfigMap (v1)"
+			newOwnedReleases[key] = OwnershipDiff{
+				OldRelease: "default/old" + name,
+				NewRelease: "default/foobar",
+			}
+			fmt.Fprintf(&want, "%s changed ownership:\n- default/old%s\n+ default/foobar\n", key, name)
+		}
+
+		// The order of map iteration is random, so check it repeatedly.
+		for range 20 {
+			var buf bytes.Buffer
+			ManifestsOwnership(map[string]*manifest.MappingResult{}, map[string]*manifest.MappingResult{}, newOwnedReleases, &diffOptions, &buf)
+			require.Equal(t, want.String(), buf.String())
+		}
 	})
 }
 

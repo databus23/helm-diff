@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -138,8 +140,11 @@ func generateReport(oldIndex, newIndex map[string]*manifest.MappingResult, newOw
 	}
 	var possiblyRemoved []string
 
-	for name, diff := range newOwnedReleases {
-		diff := diffStrings(diff.OldRelease, diff.NewRelease, true)
+	// Report the ownership changes in a stable order, sorted by resource like
+	// the other changes, rather than in the random order of map iteration.
+	for _, name := range slices.Sorted(maps.Keys(newOwnedReleases)) {
+		ownership := newOwnedReleases[name]
+		diff := diffStrings(ownership.OldRelease, ownership.NewRelease, true)
 		report.addEntry(name, options.SuppressedKinds, "", 0, diff, changeTypeOwnership, nil, "")
 	}
 
