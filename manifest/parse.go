@@ -78,10 +78,12 @@ func stripEmptyMetadataKeys(content []byte) []byte {
 	// Determine the indentation of metadata's direct children by looking at
 	// the first non-blank line below the top-level `metadata:` key.
 	childIndent := -1
+	metadataLine := -1
 	for i, line := range lines {
 		if !metadataLineRegex.MatchString(line) {
 			continue
 		}
+		metadataLine = i
 		for j := i + 1; j < len(lines); j++ {
 			if strings.TrimSpace(lines[j]) == "" {
 				continue
@@ -105,11 +107,21 @@ func stripEmptyMetadataKeys(content []byte) []byte {
 		regexes = append(regexes, keyLine(key))
 	}
 
+	// Only lines inside the top-level metadata block may be dropped: the
+	// block ends at the next non-blank, non-comment line without indentation.
+	// Keys with the same name and indentation elsewhere (e.g. `spec.labels`)
+	// are data and must be left untouched.
+	inMetadata := false
 	kept := make([]string, 0, len(lines))
-	for _, line := range lines {
+	for i, line := range lines {
+		if i == metadataLine {
+			inMetadata = true
+		} else if inMetadata && line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '#' {
+			inMetadata = false
+		}
 		drop := false
 		for _, re := range regexes {
-			if re.MatchString(line) {
+			if inMetadata && re.MatchString(line) {
 				drop = true
 				break
 			}

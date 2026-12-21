@@ -109,6 +109,21 @@ spec:
 			wantName: "default, example, Deployment (apps)",
 			want:     []string{"apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: example", "spec:", "  template:", "    metadata:", "      labels:", "        app: kept"},
 		},
+		{
+			name: "empty keys outside metadata are kept",
+			manifest: `apiVersion: example.com/v1
+kind: Example
+metadata:
+  name: example
+  labels:
+spec:
+  labels:
+    app: kept
+  annotations:
+`,
+			wantName: "default, example, Example (example.com)",
+			want:     []string{"apiVersion: example.com/v1", "kind: Example", "metadata:", "  name: example", "spec:", "  labels:", "    app: kept", "  annotations:"},
+		},
 	}
 
 	for _, tt := range tests {
