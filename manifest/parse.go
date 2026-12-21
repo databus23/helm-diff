@@ -351,10 +351,16 @@ func normalizeContent(content []byte) ([]byte, error) {
 	return normalizedContent, nil
 }
 
+// isHook reports whether the resource declares any of the given hooks.
+// Helm allows several hooks in one comma-separated helm.sh/hook annotation
+// (e.g. "pre-install,test") and matches each entry case-insensitively,
+// ignoring surrounding spaces, so do the same here.
 func isHook(metadata metadata, hooks ...string) bool {
-	for _, hook := range hooks {
-		if metadata.Metadata.Annotations[HookAnnotation] == hook {
-			return true
+	for declared := range strings.SplitSeq(metadata.Metadata.Annotations[HookAnnotation], ",") {
+		for _, hook := range hooks {
+			if strings.EqualFold(strings.TrimSpace(declared), hook) {
+				return true
+			}
 		}
 	}
 	return false
