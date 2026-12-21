@@ -173,10 +173,36 @@ func getRelease(release string, revision int, namespace, kubeContext string) ([]
 	return outputWithRichError(cmd)
 }
 
-func updateDependencies(chart string) ([]byte, error) {
+// helmDependencyUpdateArgs builds the arguments for a `helm dependency update`
+// invocation on the chart at the given path.
+//
+// The dependencies usually come from the same repositories as the chart, so
+// the chart download flags that the command shares with `helm diff upgrade`
+// are passed on. `helm upgrade --dependency-update` does the same by resolving
+// the dependencies with the registry client of the upgrade.
+func helmDependencyUpdateArgs(chart string, insecureSkipTLSVerify bool) []string {
 	args := []string{"dependency", "update", chart}
-	cmd := exec.Command(os.Getenv("HELM_BIN"), args...)
-	return outputWithRichError(cmd)
+	if insecureSkipTLSVerify {
+		args = append(args, "--insecure-skip-tls-verify")
+	}
+	return args
+}
+
+// updateDependencies runs `helm dependency update` on the chart, so that the
+// dependencies declared in its Chart.yaml are in place before it is rendered.
+// Like the command, it only works on an unpacked chart in the local file system.
+func (d *diffCmd) updateDependencies() error {
+	cmd := exec.Command(os.Getenv("HELM_BIN"), helmDependencyUpdateArgs(d.chart, d.insecureSkipTLSVerify)...)
+	output, err := outputWithRichError(cmd)
+	if err != nil {
+		return fmt.Errorf("Failed to update the dependencies of chart %q: %w", d.chart, err)
+	}
+	// `helm dependency update` reports its progress on stdout, from refreshing
+	// the repositories to saving the charts. The diff owns stdout, so that it
+	// can be piped and processed, hence the report goes to stderr. Helm ends
+	// every line of it with a newline, so it is written as is.
+	fmt.Fprintf(os.Stderr, "%s", output)
+	return nil
 }
 
 // getHooks returns the hooks of the given release revision.
