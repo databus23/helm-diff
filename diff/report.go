@@ -308,7 +308,8 @@ func printSimpleReport(r *Report, to io.Writer) {
 		)
 		summary[entry.ChangeType]++
 	}
-	_, _ = fmt.Fprintf(to, "Plan: %d to add, %d to change, %d to destroy, %d to change ownership.\n", summary[changeTypeAdd], summary[changeTypeModify], summary[changeTypeRemove], summary[changeTypeOwnership])
+	changes := summary[changeTypeModify] + summary[changeTypeModifySuppressed]
+	_, _ = fmt.Fprintf(to, "Plan: %d to add, %d to change, %d to destroy, %d to change ownership.\n", summary[changeTypeAdd], changes, summary[changeTypeRemove], summary[changeTypeOwnership])
 }
 
 func newTemplate(name string) *template.Template {
