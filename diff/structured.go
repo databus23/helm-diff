@@ -271,8 +271,20 @@ func diffArrayNodes(changes *[]FieldChange, tokens []string, oldNode, newNode in
 			if reflect.DeepEqual(oldVal, newVal) {
 				continue
 			}
-			// createNodePatch only supports JSON objects; handle scalar values directly
-			if isScalarValue(oldVal) && isScalarValue(newVal) {
+			// A list nested in a list is compared element by element, like
+			// the list that holds it.
+			if oldList, ok := oldVal.([]interface{}); ok {
+				if newList, ok := newVal.([]interface{}); ok {
+					if err := diffArrayNodes(changes, next, oldList, newList); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			// createNodePatch only supports JSON objects; report any other
+			// pair of values, such as scalars or an element whose type
+			// changed, as a replacement.
+			if !isObjectValue(oldVal) || !isObjectValue(newVal) {
 				path, field := splitTokens(next)
 				*changes = append(*changes, FieldChange{
 					Path:     path,
@@ -323,16 +335,9 @@ func diffArrayNodes(changes *[]FieldChange, tokens []string, oldNode, newNode in
 	return nil
 }
 
-func isScalarValue(value interface{}) bool {
-	switch value.(type) {
-	case string, bool,
-		float32, float64,
-		int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64:
-		return true
-	default:
-		return false
-	}
+func isObjectValue(value interface{}) bool {
+	_, ok := value.(map[string]interface{})
+	return ok
 }
 
 func createNodePatch(oldNode, newNode interface{}) (interface{}, error) {

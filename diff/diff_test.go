@@ -1041,6 +1041,57 @@ spec:
 		require.Equal(t, "myapp:v2", imageChange.NewValue)
 	})
 
+	t.Run("NestedListAndTypeChangeInListElements", func(t *testing.T) {
+		oldManifest := `
+apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: widget
+  namespace: prod
+spec:
+  matrix:
+  - [a, b]
+  items:
+  - plain
+`
+		newManifest := `
+apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: widget
+  namespace: prod
+spec:
+  matrix:
+  - [a, c]
+  items:
+  - name: object
+`
+		oldIndex := manifest.Parse([]byte(oldManifest), "prod", true)
+		newIndex := manifest.Parse([]byte(newManifest), "prod", true)
+
+		var buf bytes.Buffer
+		changed := Manifests(oldIndex, newIndex, opts, &buf)
+		require.True(t, changed)
+
+		var entries []StructuredEntry
+		require.NoError(t, json.Unmarshal(buf.Bytes(), &entries))
+		require.Len(t, entries, 1)
+		require.Equal(t, "Widget", entries[0].Kind)
+		require.Equal(t, "widget", entries[0].Name)
+
+		matrixChange, found := findChange(entries[0].Changes, "spec.matrix[0]", "1")
+		require.True(t, found, "Should find the change in the nested list")
+		require.Equal(t, "replace", matrixChange.Change)
+		require.Equal(t, "b", matrixChange.OldValue)
+		require.Equal(t, "c", matrixChange.NewValue)
+
+		itemChange, found := findChange(entries[0].Changes, "spec.items", "0")
+		require.True(t, found, "Should find the list element whose type changed")
+		require.Equal(t, "replace", itemChange.Change)
+		require.Equal(t, "plain", itemChange.OldValue)
+		require.Equal(t, map[string]interface{}{"name": "object"}, itemChange.NewValue)
+	})
+
 	t.Run("BothManifestsEmpty", func(t *testing.T) {
 		emptyManifest1 := ``
 		emptyManifest2 := ``
