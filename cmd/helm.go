@@ -252,6 +252,31 @@ func getLatestRevision(release, namespace, kubeContext string) (int, error) {
 	return revision, nil
 }
 
+// reuseFlag returns the flag that decides which values of the last release are reused,
+// in the order of precedence of `helm upgrade`, or "" if none is set.
+func (d *diffCmd) reuseFlag() string {
+	switch {
+	case d.resetValues:
+		return "--reset-values"
+	case d.reuseValues:
+		return "--reuse-values"
+	case d.resetThenReuseValues:
+		return "--reset-then-reuse-values"
+	}
+	return ""
+}
+
+func requireResetThenReuseValues() error {
+	supported, err := isHelmVersionAtLeast(minHelmVersionWithResetThenReuseValues)
+	if err != nil {
+		return err
+	}
+	if !supported {
+		return fmt.Errorf("Using --reset-then-reuse-values requires at least helm version %s", minHelmVersionWithResetThenReuseValues.String())
+	}
+	return nil
+}
+
 func (d *diffCmd) template(isUpgrade bool) ([]byte, error) {
 	flags := []string{}
 	if d.devel {
@@ -290,7 +315,17 @@ func (d *diffCmd) template(isUpgrade bool) ([]byte, error) {
 	shouldDefaultReusingValues := len(d.values) == 0 && len(d.stringValues) == 0 && len(d.stringLiteralValues) == 0 && len(d.jsonValues) == 0 && len(d.valueFiles) == 0 && len(d.fileValues) == 0
 	// A release that is not installed yet has no values to reuse. Like `helm upgrade --install`,
 	// ignore --reuse-values and --reset-then-reuse-values in that case.
-	if isUpgrade && (d.reuseValues || d.resetThenReuseValues || shouldDefaultReusingValues) && !d.resetValues && d.clusterAccessAllowed() {
+	if reuseFlag := d.reuseFlag(); d.useUpgradeDryRun && reuseFlag != "" && isUpgrade && d.clusterAccessAllowed() {
+		// `helm upgrade --dry-run` reads the release itself. Passing the old values with --values instead
+		// would lay them over the values.yaml of the new chart, whereas --reuse-values replaces it.
+		// See https://github.com/databus23/helm-diff/issues/457
+		if reuseFlag == "--reset-then-reuse-values" {
+			if err := requireResetThenReuseValues(); err != nil {
+				return nil, err
+			}
+		}
+		flags = append(flags, reuseFlag)
+	} else if isUpgrade && (d.reuseValues || d.resetThenReuseValues || shouldDefaultReusingValues) && !d.resetValues && d.clusterAccessAllowed() {
 		tmpfile, err := os.CreateTemp("", "existing-values")
 		if err != nil {
 			return nil, err
@@ -300,13 +335,8 @@ func (d *diffCmd) template(isUpgrade bool) ([]byte, error) {
 		}()
 		// In the presence of --reuse-values (or --reset-values), --reset-then-reuse-values is ignored.
 		if d.resetThenReuseValues && !d.reuseValues {
-			var supported bool
-			supported, err = isHelmVersionAtLeast(minHelmVersionWithResetThenReuseValues)
-			if err != nil {
+			if err = requireResetThenReuseValues(); err != nil {
 				return nil, err
-			}
-			if !supported {
-				return nil, fmt.Errorf("Using --reset-then-reuse-values requires at least helm version %s", minHelmVersionWithResetThenReuseValues.String())
 			}
 			err = d.writeExistingValues(tmpfile, false)
 		} else {
