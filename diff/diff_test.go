@@ -889,6 +889,69 @@ data:
 	})
 }
 
+func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
+	const header = "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: widget\nspec:\n  keep: true\n"
+
+	emptyObject := map[string]interface{}{}
+	emptyList := []interface{}{}
+
+	for _, tc := range []struct {
+		name     string
+		oldSpec  string
+		newSpec  string
+		expected []FieldChange
+	}{
+		{
+			name:     "empty object added",
+			newSpec:  "  selector: {}\n",
+			expected: []FieldChange{{Path: "spec", Field: "selector", Change: "add", NewValue: emptyObject}},
+		},
+		{
+			name:     "empty list added",
+			newSpec:  "  ingress: []\n",
+			expected: []FieldChange{{Path: "spec", Field: "ingress", Change: "add", NewValue: emptyList}},
+		},
+		{
+			name:     "empty object added to a list element",
+			oldSpec:  "  volumes:\n  - name: data\n",
+			newSpec:  "  volumes:\n  - name: data\n    emptyDir: {}\n",
+			expected: []FieldChange{{Path: "spec.volumes[0]", Field: "emptyDir", Change: "add", NewValue: emptyObject}},
+		},
+		{
+			name:    "scalar replaced by an object",
+			oldSpec: "  value: plain\n",
+			newSpec: "  value:\n    name: object\n",
+			expected: []FieldChange{{Path: "spec", Field: "value", Change: "replace", OldValue: "plain",
+				NewValue: map[string]interface{}{"name": "object"}}},
+		},
+		{
+			name:    "scalar replaced by a list",
+			oldSpec: "  value: plain\n",
+			newSpec: "  value: [plain]\n",
+			expected: []FieldChange{{Path: "spec", Field: "value", Change: "replace", OldValue: "plain",
+				NewValue: []interface{}{"plain"}}},
+		},
+		{
+			name:     "fields of an added object stay separate changes",
+			newSpec:  "  value:\n    name: object\n",
+			expected: []FieldChange{{Path: "spec.value", Field: "name", Change: "add", NewValue: "object"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldIndex := manifest.Parse([]byte(header+tc.oldSpec), "prod", true)
+			newIndex := manifest.Parse([]byte(header+tc.newSpec), "prod", true)
+
+			var buf bytes.Buffer
+			require.True(t, Manifests(oldIndex, newIndex, &Options{OutputFormat: "structured"}, &buf))
+
+			var entries []StructuredEntry
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &entries))
+			require.Len(t, entries, 1)
+			require.Equal(t, tc.expected, entries[0].Changes)
+		})
+	}
+}
+
 func TestStructuredOutputAdditionalScenarios(t *testing.T) {
 	ansi.DisableColors(true)
 	opts := &Options{OutputFormat: "structured"}

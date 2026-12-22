@@ -192,10 +192,11 @@ func calculateFieldChanges(oldJSON, newJSON []byte) ([]FieldChange, error) {
 func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newNode interface{}) error {
 	switch typed := patchNode.(type) {
 	case map[string]interface{}:
-		if len(typed) == 0 {
+		oldMap, isMap := oldNode.(map[string]interface{})
+		if !isMap && (oldNode != nil || len(typed) == 0) {
+			addValueChange(changes, tokens, oldNode, newNode)
 			return nil
 		}
-		oldMap, _ := oldNode.(map[string]interface{})
 		newMap, _ := newNode.(map[string]interface{})
 		keys := make([]string, 0, len(typed))
 		for key := range typed {
@@ -217,6 +218,10 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 			}
 		}
 	case []interface{}:
+		if _, isList := oldNode.([]interface{}); !isList && (oldNode != nil || len(typed) == 0) {
+			addValueChange(changes, tokens, oldNode, newNode)
+			return nil
+		}
 		return diffArrayNodes(changes, tokens, oldNode, newNode)
 	default:
 		path, field := splitTokens(tokens)
@@ -244,6 +249,24 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 		*changes = append(*changes, change)
 	}
 	return nil
+}
+
+// addValueChange reports an object or a list as a single change. It is used
+// where there are no fields or elements to compare one by one: the value is
+// empty, such as `emptyDir: {}`, or it replaces a value of another type.
+func addValueChange(changes *[]FieldChange, tokens []string, oldNode, newNode interface{}) {
+	path, field := splitTokens(tokens)
+	change := FieldChange{
+		Path:     path,
+		Field:    field,
+		Change:   "add",
+		OldValue: oldNode,
+		NewValue: newNode,
+	}
+	if oldNode != nil {
+		change.Change = "replace"
+	}
+	*changes = append(*changes, change)
 }
 
 func diffArrayNodes(changes *[]FieldChange, tokens []string, oldNode, newNode interface{}) error {
