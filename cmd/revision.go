@@ -23,7 +23,8 @@ type revision struct {
 }
 
 const revisionCmdLongUsage = `
-This command compares the manifests details of a named release.
+This command compares the manifests and hooks of a named release.
+Use --include-tests to include Helm test hooks.
 
 It can be used to compare the manifests of
 
@@ -95,12 +96,12 @@ func (d *revision) differentiateHelm3() error {
 			return err
 		}
 
-		releaseResponse, err := getRelease(d.release, 0, storageNs, d.kubeContext)
+		releaseResponse, err := getReleaseManifestAndHooks(d.release, 0, storageNs, d.kubeContext)
 		if err != nil {
 			return err
 		}
 
-		revisionResponse, err := getRelease(d.release, revision, storageNs, d.kubeContext)
+		revisionResponse, err := getReleaseManifestAndHooks(d.release, revision, storageNs, d.kubeContext)
 		if err != nil {
 			return err
 		}
@@ -129,12 +130,12 @@ func (d *revision) differentiateHelm3() error {
 			revision1, revision2 = revision2, revision1
 		}
 
-		revisionResponse1, err := getRelease(d.release, revision1, storageNs, d.kubeContext)
+		revisionResponse1, err := getReleaseManifestAndHooks(d.release, revision1, storageNs, d.kubeContext)
 		if err != nil {
 			return err
 		}
 
-		revisionResponse2, err := getRelease(d.release, revision2, storageNs, d.kubeContext)
+		revisionResponse2, err := getReleaseManifestAndHooks(d.release, revision2, storageNs, d.kubeContext)
 		if err != nil {
 			return err
 		}

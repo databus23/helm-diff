@@ -172,6 +172,14 @@ var helmSubcmdStubs = []fakeHelmSubcmd{
 `,
 	},
 	{
+		cmd:  []string{"get", "all"},
+		args: []string{"test-release", "--kube-context", "test-context", "--template", "*"},
+	},
+	{
+		cmd:  []string{"get", "all"},
+		args: []string{"test-release", "--revision", "2", "--kube-context", "test-context", "--template", "*"},
+	},
+	{
 		cmd:    []string{"get", "all"},
 		args:   []string{"test-release", "--template", "*", "--kube-context", "test-context"},
 		stdout: `3`,
