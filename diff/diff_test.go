@@ -1350,7 +1350,8 @@ default, foobar, ConfigMap (v1) has changed:
 	})
 
 	t.Run("OnChangeOwnershipOfSeveralResourcesIsSorted", func(t *testing.T) {
-		diffOptions := Options{OutputFormat: "diff", OutputContext: 10, SuppressedKinds: []string{}, SuppressedOutputLineRegex: []string{}}
+		diffOptions := Options{OutputFormat: "diff", SuppressedKinds: []string{}, SuppressedOutputLineRegex: []string{}}
+		noSpecs := map[string]*manifest.MappingResult{}
 
 		newOwnedReleases := map[string]OwnershipDiff{}
 		var want strings.Builder
@@ -1366,7 +1367,7 @@ default, foobar, ConfigMap (v1) has changed:
 		// The order of map iteration is random, so check it repeatedly.
 		for range 20 {
 			var buf bytes.Buffer
-			ManifestsOwnership(map[string]*manifest.MappingResult{}, map[string]*manifest.MappingResult{}, newOwnedReleases, &diffOptions, &buf)
+			ManifestsOwnership(noSpecs, noSpecs, newOwnedReleases, &diffOptions, &buf)
 			require.Equal(t, want.String(), buf.String())
 		}
 	})
