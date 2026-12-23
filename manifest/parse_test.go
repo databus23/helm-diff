@@ -152,6 +152,38 @@ func TestPodHook(t *testing.T) {
 	)
 }
 
+// Helm allows a single resource to declare several hooks in one
+// comma-separated helm.sh/hook annotation, e.g. "pre-install,test".
+// Excluding one of those hooks must exclude the resource.
+func TestPodHookMultipleHooks(t *testing.T) {
+	for _, annotation := range []string{"pre-install,test", "test,pre-upgrade", "test, pre-upgrade", "pre-install,Test"} {
+		spec := []byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: nginx\n  annotations:\n    helm.sh/hook: " + annotation + "\nspec:\n  containers:\n  - name: nginx\n    image: nginx:1.7.9\n")
+
+		require.Equal(t,
+			[]string{"default, nginx, Pod (v1)"},
+			foundObjects(Parse(spec, "default", false)),
+			"annotation %q without exclusions", annotation,
+		)
+		require.Equal(t,
+			[]string{},
+			foundObjects(Parse(spec, "default", false, "test")),
+			"annotation %q excluding test", annotation,
+		)
+		require.Equal(t,
+			[]string{"default, nginx, Pod (v1)"},
+			foundObjects(Parse(spec, "default", false, "test-success")),
+			"annotation %q excluding test-success", annotation,
+		)
+	}
+
+	// A resource whose hooks do not include the excluded one stays.
+	spec := []byte("apiVersion: v1\nkind: Pod\nmetadata:\n  name: nginx\n  annotations:\n    helm.sh/hook: pre-install,pre-upgrade\nspec:\n  containers:\n  - name: nginx\n    image: nginx:1.7.9\n")
+	require.Equal(t,
+		[]string{"default, nginx, Pod (v1)"},
+		foundObjects(Parse(spec, "default", false, "test")),
+	)
+}
+
 func TestDeployV1(t *testing.T) {
 	spec, err := os.ReadFile("testdata/deploy_v1.yaml")
 	require.NoError(t, err)
