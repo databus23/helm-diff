@@ -890,6 +890,7 @@ data:
 }
 
 func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
+	ansi.DisableColors(true)
 	const header = "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: widget\nspec:\n  keep: true\n"
 
 	emptyObject := map[string]interface{}{}
@@ -918,6 +919,12 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 			expected: []FieldChange{{Path: "spec.volumes[0]", Field: "emptyDir", Change: "add", NewValue: emptyObject}},
 		},
 		{
+			name:     "empty list added to a list element",
+			oldSpec:  "  volumes:\n  - name: data\n",
+			newSpec:  "  volumes:\n  - name: data\n    ports: []\n",
+			expected: []FieldChange{{Path: "spec.volumes[0]", Field: "ports", Change: "add", NewValue: emptyList}},
+		},
+		{
 			name:    "scalar replaced by an object",
 			oldSpec: "  value: plain\n",
 			newSpec: "  value:\n    name: object\n",
@@ -932,9 +939,28 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 				NewValue: []interface{}{"plain"}}},
 		},
 		{
+			name:    "object replaced by a list",
+			oldSpec: "  value:\n    name: object\n",
+			newSpec: "  value: [plain]\n",
+			expected: []FieldChange{{Path: "spec", Field: "value", Change: "replace", OldValue: map[string]interface{}{"name": "object"},
+				NewValue: []interface{}{"plain"}}},
+		},
+		{
+			name:    "list replaced by an object",
+			oldSpec: "  value: [plain]\n",
+			newSpec: "  value:\n    name: object\n",
+			expected: []FieldChange{{Path: "spec", Field: "value", Change: "replace", OldValue: []interface{}{"plain"},
+				NewValue: map[string]interface{}{"name": "object"}}},
+		},
+		{
 			name:     "fields of an added object stay separate changes",
 			newSpec:  "  value:\n    name: object\n",
 			expected: []FieldChange{{Path: "spec.value", Field: "name", Change: "add", NewValue: "object"}},
+		},
+		{
+			name:     "elements of an added list stay separate changes",
+			newSpec:  "  value: [plain]\n",
+			expected: []FieldChange{{Path: "spec", Field: "value[0]", Change: "add", NewValue: "plain"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

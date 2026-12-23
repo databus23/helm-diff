@@ -193,7 +193,7 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 	switch typed := patchNode.(type) {
 	case map[string]interface{}:
 		oldMap, isMap := oldNode.(map[string]interface{})
-		if !isMap && (oldNode != nil || len(typed) == 0) {
+		if isWholeValueChange(oldNode, isMap, len(typed)) {
 			addValueChange(changes, tokens, oldNode, newNode)
 			return nil
 		}
@@ -218,7 +218,8 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 			}
 		}
 	case []interface{}:
-		if _, isList := oldNode.([]interface{}); !isList && (oldNode != nil || len(typed) == 0) {
+		_, isList := oldNode.([]interface{})
+		if isWholeValueChange(oldNode, isList, len(typed)) {
 			addValueChange(changes, tokens, oldNode, newNode)
 			return nil
 		}
@@ -251,20 +252,29 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 	return nil
 }
 
-// addValueChange reports an object or a list as a single change. It is used
-// where there are no fields or elements to compare one by one: the value is
-// empty, such as `emptyDir: {}`, or it replaces a value of another type.
+// isWholeValueChange reports whether an object or a list in the patch is to
+// be reported as a single value rather than walked into. That is the case when
+// it replaces a value of another type, or when it is empty, such as
+// `emptyDir: {}`, and has no fields or elements to report one by one.
+// sameKind tells whether the old document holds a value of the same kind.
+func isWholeValueChange(oldNode interface{}, sameKind bool, patchLen int) bool {
+	return !sameKind && (oldNode != nil || patchLen == 0)
+}
+
+// addValueChange reports an object or a list as a single change: as a
+// replacement when the old document has a value at the same place, and as an
+// addition when it has none.
 func addValueChange(changes *[]FieldChange, tokens []string, oldNode, newNode interface{}) {
 	path, field := splitTokens(tokens)
 	change := FieldChange{
 		Path:     path,
 		Field:    field,
 		Change:   "add",
-		OldValue: oldNode,
 		NewValue: newNode,
 	}
 	if oldNode != nil {
 		change.Change = "replace"
+		change.OldValue = oldNode
 	}
 	*changes = append(*changes, change)
 }
