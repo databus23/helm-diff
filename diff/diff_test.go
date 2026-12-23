@@ -960,7 +960,7 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 		{
 			name:     "elements of an added list stay separate changes",
 			newSpec:  "  value: [plain]\n",
-			expected: []FieldChange{{Path: "spec", Field: "value[0]", Change: "add", NewValue: "plain"}},
+			expected: []FieldChange{{Path: "spec.value", Field: "0", Change: "add", NewValue: "plain"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
