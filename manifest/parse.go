@@ -158,6 +158,9 @@ type MappingResult struct {
 	Kind           string
 	Content        string
 	ResourcePolicy string
+	// Source is the template file named by the "# Source:" comment of the
+	// manifest, or empty when it has none.
+	Source string
 }
 
 type metadata struct {
@@ -321,6 +324,9 @@ func parseContent(content []byte, defaultNamespace string, normalizeManifests bo
 		return result, nil
 	}
 
+	// Read before normalizing, which drops comments.
+	source := sourceTemplate(content)
+
 	if normalizeManifests {
 		var normalizeErr error
 		content, normalizeErr = normalizeContent(content)
@@ -350,8 +356,20 @@ func parseContent(content []byte, defaultNamespace string, normalizeManifests bo
 			Kind:           parsedMetadata.Kind,
 			Content:        string(content),
 			ResourcePolicy: parsedMetadata.Metadata.Annotations[resourcePolicyAnnotation],
+			Source:         source,
 		},
 	}, nil
+}
+
+// sourceTemplate returns the template file named by the "# Source:" comment
+// that Helm puts on the first line of a rendered manifest.
+func sourceTemplate(content []byte) string {
+	line, _, _ := bytes.Cut(content, []byte("\n"))
+	source, found := bytes.CutPrefix(line, []byte("# Source: "))
+	if !found {
+		return ""
+	}
+	return string(source)
 }
 
 // hasItems reports whether the document has a top-level items field. Like the

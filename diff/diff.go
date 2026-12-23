@@ -664,7 +664,10 @@ func reIndexForRelease(index map[string]*manifest.MappingResult) map[string]*man
 	newIndex := make(map[string]*manifest.MappingResult)
 
 	for key := range keys {
-		str := strings.Replace(strings.Split(index[keys[key]].Content, "\n")[0], "# Source: ", "", 1)
+		str := index[keys[key]].Source
+		if str == "" {
+			str = strings.Split(index[keys[key]].Content, "\n")[0]
+		}
 
 		if _, ok := newIndex[str]; ok {
 			count[str]++
