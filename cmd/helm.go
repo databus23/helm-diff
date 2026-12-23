@@ -266,6 +266,17 @@ func (d *diffCmd) reuseFlag() string {
 	return ""
 }
 
+// supportedReuseFlag returns reuseFlag, or an error if the installed Helm does not have that flag.
+func (d *diffCmd) supportedReuseFlag() (string, error) {
+	flag := d.reuseFlag()
+	if flag == "--reset-then-reuse-values" {
+		if err := requireResetThenReuseValues(); err != nil {
+			return "", err
+		}
+	}
+	return flag, nil
+}
+
 func requireResetThenReuseValues() error {
 	supported, err := isHelmVersionAtLeast(minHelmVersionWithResetThenReuseValues)
 	if err != nil {
@@ -315,14 +326,13 @@ func (d *diffCmd) template(isUpgrade bool) ([]byte, error) {
 	shouldDefaultReusingValues := len(d.values) == 0 && len(d.stringValues) == 0 && len(d.stringLiteralValues) == 0 && len(d.jsonValues) == 0 && len(d.valueFiles) == 0 && len(d.fileValues) == 0
 	// A release that is not installed yet has no values to reuse. Like `helm upgrade --install`,
 	// ignore --reuse-values and --reset-then-reuse-values in that case.
-	if reuseFlag := d.reuseFlag(); d.useUpgradeDryRun && reuseFlag != "" && isUpgrade && d.clusterAccessAllowed() {
+	if d.useUpgradeDryRun && d.reuseFlag() != "" && isUpgrade && d.clusterAccessAllowed() {
 		// `helm upgrade --dry-run` reads the release itself. Passing the old values with --values instead
 		// would lay them over the values.yaml of the new chart, whereas --reuse-values replaces it.
 		// See https://github.com/databus23/helm-diff/issues/457
-		if reuseFlag == "--reset-then-reuse-values" {
-			if err := requireResetThenReuseValues(); err != nil {
-				return nil, err
-			}
+		reuseFlag, err := d.supportedReuseFlag()
+		if err != nil {
+			return nil, err
 		}
 		flags = append(flags, reuseFlag)
 	} else if isUpgrade && (d.reuseValues || d.resetThenReuseValues || shouldDefaultReusingValues) && !d.resetValues && d.clusterAccessAllowed() {
