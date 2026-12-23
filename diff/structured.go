@@ -192,10 +192,11 @@ func calculateFieldChanges(oldJSON, newJSON []byte) ([]FieldChange, error) {
 func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newNode interface{}) error {
 	switch typed := patchNode.(type) {
 	case map[string]interface{}:
-		if len(typed) == 0 {
+		oldMap, isMap := oldNode.(map[string]interface{})
+		if isWholeValueChange(oldNode, isMap, len(typed)) {
+			addValueChange(changes, tokens, oldNode, newNode)
 			return nil
 		}
-		oldMap, _ := oldNode.(map[string]interface{})
 		newMap, _ := newNode.(map[string]interface{})
 		keys := make([]string, 0, len(typed))
 		for key := range typed {
@@ -217,6 +218,11 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 			}
 		}
 	case []interface{}:
+		_, isList := oldNode.([]interface{})
+		if isWholeValueChange(oldNode, isList, len(typed)) {
+			addValueChange(changes, tokens, oldNode, newNode)
+			return nil
+		}
 		return diffArrayNodes(changes, tokens, oldNode, newNode)
 	default:
 		path, field := splitTokens(tokens)
@@ -244,6 +250,33 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 		*changes = append(*changes, change)
 	}
 	return nil
+}
+
+// isWholeValueChange reports whether an object or a list in the patch is to
+// be reported as a single value rather than walked into. That is the case when
+// it replaces a value of another type, or when it is empty, such as
+// `emptyDir: {}`, and has no fields or elements to report one by one.
+// sameKind tells whether the old document holds a value of the same kind.
+func isWholeValueChange(oldNode interface{}, sameKind bool, patchLen int) bool {
+	return !sameKind && (oldNode != nil || patchLen == 0)
+}
+
+// addValueChange reports an object or a list as a single change: as a
+// replacement when the old document has a value at the same place, and as an
+// addition when it has none.
+func addValueChange(changes *[]FieldChange, tokens []string, oldNode, newNode interface{}) {
+	path, field := splitTokens(tokens)
+	change := FieldChange{
+		Path:     path,
+		Field:    field,
+		Change:   "add",
+		NewValue: newNode,
+	}
+	if oldNode != nil {
+		change.Change = "replace"
+		change.OldValue = oldNode
+	}
+	*changes = append(*changes, change)
 }
 
 func diffArrayNodes(changes *[]FieldChange, tokens []string, oldNode, newNode interface{}) error {
