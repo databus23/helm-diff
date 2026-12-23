@@ -571,6 +571,9 @@ data:
 		wantGetValues string
 		// wantValues is whether the fetched values must be passed on with --values.
 		wantValues bool
+		// wantFlag is a flag on the reuse of values that must be passed on to
+		// `helm upgrade --dry-run`. Empty means that none may be passed on.
+		wantFlag string
 	}{
 		{
 			name:          "existing release with --reuse-values",
@@ -610,6 +613,29 @@ data:
 			useUpgradeDryRun: true,
 			wantGetValues:    "get values my-release --output yaml --namespace prod-apps\n",
 			wantValues:       true,
+		},
+		{
+			// With HELM_DIFF_USE_UPGRADE_DRY_RUN, Helm reuses or resets the values itself.
+			// See https://github.com/databus23/helm-diff/issues/457
+			name:             "existing release with --reuse-values and HELM_DIFF_USE_UPGRADE_DRY_RUN",
+			fakeHelmMode:     "capture_args",
+			args:             []string{"--reuse-values"},
+			useUpgradeDryRun: true,
+			wantFlag:         "--reuse-values",
+		},
+		{
+			name:             "existing release with --reset-values and HELM_DIFF_USE_UPGRADE_DRY_RUN",
+			fakeHelmMode:     "capture_args",
+			args:             []string{"--reset-values"},
+			useUpgradeDryRun: true,
+			wantFlag:         "--reset-values",
+		},
+		{
+			name:             "existing release with --reset-then-reuse-values and HELM_DIFF_USE_UPGRADE_DRY_RUN",
+			fakeHelmMode:     "capture_args",
+			args:             []string{"--reset-then-reuse-values"},
+			useUpgradeDryRun: true,
+			wantFlag:         "--reset-then-reuse-values",
 		},
 		{
 			// `helm get values` prints "null" for a release without user-supplied values.
@@ -723,6 +749,11 @@ data:
 			}
 			if strings.Contains(argsContent, " --values ") != tc.wantValues {
 				t.Errorf("expected the existing values to be passed with --values: %t, got:\n%s", tc.wantValues, argsContent)
+			}
+			for _, flag := range []string{"--reuse-values", "--reset-values", "--reset-then-reuse-values"} {
+				if want := flag == tc.wantFlag; strings.Contains(argsContent, " "+flag) != want {
+					t.Errorf("expected %s to be passed on to helm: %t, got:\n%s", flag, want, argsContent)
+				}
 			}
 		})
 	}
