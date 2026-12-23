@@ -610,7 +610,8 @@ Global Flags:
 ```
 $ helm diff revision -h
 
-This command compares the manifests details of a named release.
+This command compares the manifests and hooks of a named release.
+Use --include-tests to include Helm test hooks.
 
 It can be used to compare the manifests of
 
