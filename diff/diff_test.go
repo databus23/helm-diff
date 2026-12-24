@@ -963,6 +963,34 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 				NewValue: map[string]interface{}{"name": "object"}}},
 		},
 		{
+			name:     "null field added",
+			newSpec:  "  selector:\n  extra: 1\n",
+			expected: []FieldChange{{Path: "spec", Field: "extra", Change: "add", NewValue: float64(1)}},
+		},
+		{
+			name:     "null field added to a list element",
+			oldSpec:  "  volumes:\n  - name: data\n",
+			newSpec:  "  volumes:\n  - name: logs\n    emptyDir:\n",
+			expected: []FieldChange{{Path: "spec.volumes[0]", Field: "name", Change: "replace", OldValue: "data", NewValue: "logs"}},
+		},
+		{
+			name:     "null field of an added object",
+			newSpec:  "  value:\n    name: object\n    labels:\n",
+			expected: []FieldChange{{Path: "spec.value", Field: "name", Change: "add", NewValue: "object"}},
+		},
+		{
+			name:     "null field removed",
+			oldSpec:  "  selector:\n",
+			newSpec:  "  extra: 1\n",
+			expected: []FieldChange{{Path: "spec", Field: "extra", Change: "add", NewValue: float64(1)}},
+		},
+		{
+			name:     "field set to null",
+			oldSpec:  "  replicas: 2\n",
+			newSpec:  "  replicas:\n",
+			expected: []FieldChange{{Path: "spec", Field: "replicas", Change: "remove", OldValue: float64(2)}},
+		},
+		{
 			name:     "fields of an added object stay separate changes",
 			newSpec:  "  value:\n    name: object\n",
 			expected: []FieldChange{{Path: "spec.value", Field: "name", Change: "add", NewValue: "object"}},
