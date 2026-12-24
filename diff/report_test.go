@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/aryann/difflib"
+	"github.com/mgutz/ansi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -551,4 +552,20 @@ func TestPrintDyffReportKeepsContextWithOwnershipChanges(t *testing.T) {
 
 	require.Contains(t, output, "line 03")
 	require.NotContains(t, output, "line 04")
+}
+
+func TestPrintSimpleReportCountsFullySuppressedChanges(t *testing.T) {
+	ansi.DisableColors(true)
+	report := &Report{Entries: []ReportEntry{
+		{Key: "default, heat-trusts-config, ConfigMap (v1)", Kind: "ConfigMap", ChangeType: changeTypeModifySuppressed},
+		{Key: "default, heat-trusts, Job (batch)", Kind: "Job", ChangeType: changeTypeModify},
+	}}
+	setupSimpleReport(report)
+
+	var buf bytes.Buffer
+	printSimpleReport(report, &buf)
+	require.Equal(t, `default, heat-trusts-config, ConfigMap (v1) has changed, but diff is empty after suppression.
+default, heat-trusts, Job (batch) to be changed.
+Plan: 0 to add, 2 to change, 0 to destroy, 0 to change ownership.
+`, buf.String())
 }
