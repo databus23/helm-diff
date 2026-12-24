@@ -1794,6 +1794,33 @@ stringData:
 		require.Equal(t, origNew, new.Content)
 	})
 
+	t.Run("redactSecrets with a Secret compared with another kind", func(t *testing.T) {
+		secret := func() *manifest.MappingResult {
+			return &manifest.MappingResult{
+				Name:    "default, foo, Secret (v1)",
+				Kind:    "Secret",
+				Content: "apiVersion: v1\nkind: Secret\nmetadata:\n  name: foo\ndata:\n  password: c3VwZXJzZWNyZXQ=\n",
+			}
+		}
+		configMap := func() *manifest.MappingResult {
+			return &manifest.MappingResult{
+				Name:    "default, bar, ConfigMap (v1)",
+				Kind:    "ConfigMap",
+				Content: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: bar\ndata:\n  key: value\n",
+			}
+		}
+
+		old, new := configMap(), secret()
+		redactSecrets(old, new)
+		require.Equal(t, configMap().Content, old.Content)
+		require.NotContains(t, new.Content, "c3VwZXJzZWNyZXQ=")
+
+		old, new = secret(), configMap()
+		redactSecrets(old, new)
+		require.NotContains(t, old.Content, "c3VwZXJzZWNyZXQ=")
+		require.Equal(t, configMap().Content, new.Content)
+	})
+
 	t.Run("redactSecrets with invalid YAML", func(t *testing.T) {
 		old := &manifest.MappingResult{
 			Name:    "default, foo, Secret (v1)",
