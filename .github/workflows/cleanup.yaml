@@ -6,9 +6,16 @@ on:
     types:
       - closed
 
+permissions:
+  contents: read
+
 jobs:
   cleanup-cache:
     runs-on: ubuntu-latest
+    permissions:
+      # gh actions-cache list and delete call the Actions cache API
+      actions: write
+      contents: read
     steps:
       - name: 'Cleanup PR cache'
         run: |

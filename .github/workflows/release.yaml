@@ -26,23 +26,27 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    permissions:
+      # GoReleaser creates the GitHub release and the job uploads pubkey.asc to it
+      contents: write
     steps:
       -
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: echo "flags=--snapshot --skip=sign" >> $GITHUB_ENV
       -
         name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       -
         name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: 'go.mod'
       -
@@ -59,7 +63,7 @@ jobs:
           echo "GPG_PASSPHRASE=${{ secrets.GPG_PASSPHRASE }}" >> "$GITHUB_ENV"
       -
         name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: '~> v1'
@@ -107,7 +111,7 @@ jobs:
       -
         name: Set up Helm
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: azure/setup-helm@v5
+        uses: azure/setup-helm@v5.1.0
         with:
           version: v3.22.1
       -
@@ -135,7 +139,7 @@ jobs:
       -
         name: Set up Helm 4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: azure/setup-helm@v5
+        uses: azure/setup-helm@v5.1.0
         with:
           version: v4.3.2
       -
@@ -213,7 +217,9 @@ jobs:
     steps:
       -
         name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       -
         name: Test provenance signing with disposable key
         run: |
