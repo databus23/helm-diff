@@ -518,6 +518,16 @@ Plan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.
 `, buf1.String())
 	})
 
+	t.Run("OnChangeSimpleWithSuppressAll", func(t *testing.T) {
+		var buf bytes.Buffer
+		opts := Options{OutputFormat: "simple", SuppressedOutputLineRegex: []string{"apiVersion"}}
+
+		require.True(t, Manifests(specBeta, specRelease, &opts, &buf))
+		require.Equal(t, `default, nginx, Deployment (apps) has changed, but diff is empty after suppression.
+Plan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.
+`, buf.String())
+	})
+
 	t.Run("OnNoChangeSimple", func(t *testing.T) {
 		var buf2 bytes.Buffer
 		diffOptions := Options{OutputFormat: "simple", OutputContext: 10, StripTrailingCR: false, ShowSecrets: true, ShowSecretsDecoded: false, SuppressedKinds: []string{}, FindRenames: 0.0, SuppressedOutputLineRegex: []string{}}
