@@ -1806,7 +1806,7 @@ stringData:
 			return &manifest.MappingResult{
 				Name:    "default, bar, ConfigMap (v1)",
 				Kind:    "ConfigMap",
-				Content: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: bar\n",
+				Content: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: bar\ndata:\n  key: value\n",
 			}
 		}
 
