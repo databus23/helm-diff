@@ -109,6 +109,131 @@ spec:
 			wantName: "default, example, Deployment (apps)",
 			want:     []string{"apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: example", "spec:", "  template:", "    metadata:", "      labels:", "        app: kept"},
 		},
+		{
+			name: "empty keys outside metadata are kept",
+			manifest: `apiVersion: example.com/v1
+kind: Example
+metadata:
+  name: example
+  labels:
+spec:
+  labels:
+    app: kept
+  annotations:
+`,
+			wantName: "default, example, Example (example.com)",
+			want:     []string{"apiVersion: example.com/v1", "kind: Example", "metadata:", "  name: example", "spec:", "  labels:", "    app: kept", "  annotations:"},
+		},
+		{
+			name: "explicit null labels and empty annotations are removed",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+  labels: null
+  annotations: {}
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: example", "data:", "  foo: bar"},
+		},
+		{
+			name: "tilde annotations with trailing comment are removed",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+  annotations: ~ # none
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: example", "data:", "  foo: bar"},
+		},
+		{
+			name: "empty flow labels map with inner spaces is removed",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+  labels: { }
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: example", "data:", "  foo: bar"},
+		},
+		{
+			name: "quoted null labels are kept",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+  labels: "null"
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: example", `  labels: "null"`, "data:", "  foo: bar"},
+		},
+		{
+			name: "labels with content and inline comment are kept",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+  labels: # app labels
+    app: kept
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: example", "  labels: # app labels", "    app: kept", "data:", "  foo: bar"},
+		},
+		{
+			name: "non-empty annotations outside metadata are kept",
+			manifest: `apiVersion: example.com/v1
+kind: Example
+metadata:
+  name: example
+  annotations:
+spec:
+  annotations:
+    note: kept
+`,
+			wantName: "default, example, Example (example.com)",
+			want:     []string{"apiVersion: example.com/v1", "kind: Example", "metadata:", "  name: example", "spec:", "  annotations:", "    note: kept"},
+		},
+		{
+			name: "comment lines do not end the metadata block",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+# a comment at column 0
+  name: example
+  labels:
+# another one
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "# a comment at column 0", "  name: example", "# another one", "data:", "  foo: bar"},
+		},
+		{
+			name: "comment indentation is not taken as the child indentation",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+      # a deeply indented comment
+  name: example
+  labels:
+data:
+  foo: bar
+`,
+			wantName: "default, example, ConfigMap (v1)",
+			want:     []string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "      # a deeply indented comment", "  name: example", "data:", "  foo: bar"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -120,6 +245,30 @@ spec:
 			require.Equal(t, tt.want, strings.Split(mapping.Content, "\n"))
 		})
 	}
+}
+
+func TestParseStripsNullMetadataKeysWhenNormalizing(t *testing.T) {
+	// Normalizing re-marshals the manifest with yaml.v2, which renders a null
+	// labels value as `labels: null`. That line must be dropped like the bare
+	// `labels:` of the input, while `spec.labels` stays untouched.
+	spec := []byte(`apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+  labels:
+spec:
+  labels:
+    app: kept
+`)
+
+	result := Parse(spec, "default", true)
+	require.Len(t, result, 1)
+	mapping, ok := result["default, example, ConfigMap (v1)"]
+	require.True(t, ok, "expected resource in %v", foundObjects(result))
+	require.Equal(t,
+		[]string{"apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: example", "spec:", "  labels:", "    app: kept"},
+		strings.Split(strings.TrimSuffix(mapping.Content, "\n"), "\n"),
+	)
 }
 
 func TestPodNamespace(t *testing.T) {

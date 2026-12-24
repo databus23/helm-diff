@@ -43,6 +43,10 @@ var metadataLineRegex = regexp.MustCompile(`^metadata:[ \t]*(#.*)?$`)
 // only consulted to confirm that the key really is null/empty (a `labels:`
 // line followed by indented entries is left alone).
 //
+// Only the top-level `metadata:` block is inspected: a `labels:` line of the
+// same indentation elsewhere (e.g. `spec.labels`) is data and is kept even
+// when it is empty.
+//
 // See https://github.com/databus23/helm-diff/issues/1064
 func stripEmptyMetadataKeys(content []byte) []byte {
 	var doc map[interface{}]interface{}
@@ -55,40 +59,33 @@ func stripEmptyMetadataKeys(content []byte) []byte {
 		return content
 	}
 
-	strip := map[string]bool{}
+	// keys holds the keys to drop, in a fixed order.
+	var keys []string
 	for _, key := range []string{"labels", "annotations"} {
-		value, exists := metadata[key]
-		if !exists {
-			continue
-		}
-		if value == nil {
-			strip[key] = true
-			continue
-		}
-		if m, ok := value.(map[interface{}]interface{}); ok && len(m) == 0 {
-			strip[key] = true
+		if value, exists := metadata[key]; exists && isNullOrEmptyMap(value) {
+			keys = append(keys, key)
 		}
 	}
-	if len(strip) == 0 {
+	if len(keys) == 0 {
 		return content
 	}
 
 	lines := strings.Split(string(content), "\n")
 
-	// Determine the indentation of metadata's direct children by looking at
-	// the first non-blank line below the top-level `metadata:` key.
+	// Locate the top-level `metadata:` key and determine the indentation of
+	// its direct children from the first line below it that carries content.
 	childIndent := -1
+	metadataLine := -1
 	for i, line := range lines {
 		if !metadataLineRegex.MatchString(line) {
 			continue
 		}
+		metadataLine = i
 		for j := i + 1; j < len(lines); j++ {
-			if strings.TrimSpace(lines[j]) == "" {
+			if isBlankOrComment(lines[j]) {
 				continue
 			}
-			if indent := len(lines[j]) - len(strings.TrimLeft(lines[j], " \t")); indent > 0 {
-				childIndent = indent
-			}
+			childIndent = indentOf(lines[j])
 			break
 		}
 		break
@@ -97,29 +94,62 @@ func stripEmptyMetadataKeys(content []byte) []byte {
 		return content
 	}
 
-	keyLine := func(key string) *regexp.Regexp {
-		return regexp.MustCompile(fmt.Sprintf(`^ {%d}%s:[ \t]*(\{\}[ \t]*)?(#.*)?$`, childIndent, key))
-	}
-	regexes := make([]*regexp.Regexp, 0, len(strip))
-	for key := range strip {
-		regexes = append(regexes, keyLine(key))
-	}
+	// The line to drop carries the key at the children's indentation with a
+	// null value (nothing at all, `~`, `null`, `Null` or `NULL`) or an empty
+	// flow mapping as value, optionally followed by a comment. The explicit
+	// spellings matter because yaml.v2 renders a null value as `null`, which
+	// is what `--normalize-manifests` produces from a bare `labels:`.
+	keyLine := regexp.MustCompile(fmt.Sprintf(
+		`^ {%d}(?:%s):[ \t]*(?:\{[ \t]*\}|~|null|Null|NULL)?[ \t]*(#.*)?$`,
+		childIndent, strings.Join(keys, "|")))
 
+	// Only lines inside the top-level metadata block may be dropped: the
+	// block ends at the next non-blank, non-comment line without indentation.
+	// Keys with the same name and indentation elsewhere (e.g. `spec.labels`)
+	// are data and must be left untouched.
+	inMetadata := false
 	kept := make([]string, 0, len(lines))
-	for _, line := range lines {
-		drop := false
-		for _, re := range regexes {
-			if re.MatchString(line) {
-				drop = true
-				break
-			}
+	for i, line := range lines {
+		if i == metadataLine {
+			inMetadata = true
+		} else if inMetadata && startsTopLevelKey(line) {
+			inMetadata = false
 		}
-		if !drop {
-			kept = append(kept, line)
+
+		if inMetadata && keyLine.MatchString(line) {
+			continue
 		}
+		kept = append(kept, line)
 	}
 
 	return []byte(strings.Join(kept, "\n"))
+}
+
+// isNullOrEmptyMap reports whether value is null or an empty mapping, the two
+// forms Kubernetes treats exactly like an absent key.
+func isNullOrEmptyMap(value interface{}) bool {
+	if value == nil {
+		return true
+	}
+	m, ok := value.(map[interface{}]interface{})
+	return ok && len(m) == 0
+}
+
+// isBlankOrComment reports whether line carries no YAML content.
+func isBlankOrComment(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed == "" || trimmed[0] == '#'
+}
+
+// indentOf returns the number of leading spaces and tabs of line.
+func indentOf(line string) int {
+	return len(line) - len(strings.TrimLeft(line, " \t"))
+}
+
+// startsTopLevelKey reports whether line is a non-blank, non-comment line
+// that begins at column 0, i.e. the start of a new top-level key.
+func startsTopLevelKey(line string) bool {
+	return !isBlankOrComment(line) && indentOf(line) == 0
 }
 
 // MappingResult to store result of diff
