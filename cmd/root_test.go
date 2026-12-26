@@ -52,3 +52,47 @@ func TestColorFlag(t *testing.T) {
 		require.ErrorContains(t, cmd.Execute(), `invalid argument "sometimes" for "--color" flag`)
 	})
 }
+
+func TestColorOnTerminal(t *testing.T) {
+	isTerminal := stdoutIsTerminal
+	resetColors := func() {
+		ansi.DisableColors(false)
+		bunt.SetColorSettings(bunt.AUTO, bunt.AUTO)
+	}
+	t.Cleanup(func() {
+		stdoutIsTerminal = isTerminal
+		resetColors()
+	})
+
+	for _, tt := range []struct {
+		name     string
+		terminal bool
+		term     string
+		args     []string
+		colored  bool
+	}{
+		{name: "terminal", terminal: true, term: "xterm", colored: true},
+		{name: "terminal with --color=auto", terminal: true, term: "xterm", args: []string{"--color=auto"}, colored: true},
+		{name: "terminal with --no-color", terminal: true, term: "xterm", args: []string{"--no-color"}, colored: false},
+		{name: "dumb terminal", terminal: true, term: "dumb", colored: false},
+		{name: "no terminal", terminal: false, term: "xterm", colored: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			resetColors()
+			t.Setenv("HELM_DIFF_COLOR", "")
+			t.Setenv("TERM", tt.term)
+			stdoutIsTerminal = func() bool { return tt.terminal }
+
+			cmd := New()
+			cmd.SetArgs(append([]string{"version"}, tt.args...))
+			var err error
+			_, captureErr := captureStdout(func() { err = cmd.Execute() })
+			require.NoError(t, captureErr)
+			require.NoError(t, err)
+
+			// The diff output is colored by ansi, the dyff output by bunt.
+			require.Equal(t, tt.colored, ansi.Color("x", "red") != "x", "ansi")
+			require.Equal(t, tt.colored, bunt.UseColors(), "bunt")
+		})
+	}
+}
