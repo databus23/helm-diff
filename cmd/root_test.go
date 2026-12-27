@@ -9,11 +9,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// resetColors restores the defaults of the color libraries, which the tests
+// change as a side effect of running the command.
+func resetColors() {
+	ansi.DisableColors(false)
+	bunt.SetColorSettings(bunt.AUTO, bunt.AUTO)
+}
+
 func TestColorFlag(t *testing.T) {
-	resetColors := func() {
-		ansi.DisableColors(false)
-		bunt.SetColorSettings(bunt.AUTO, bunt.AUTO)
-	}
 	t.Cleanup(resetColors)
 
 	for _, tt := range []struct {
@@ -55,23 +58,24 @@ func TestColorFlag(t *testing.T) {
 
 func TestColorOnTerminal(t *testing.T) {
 	isTerminal := stdoutIsTerminal
-	resetColors := func() {
-		ansi.DisableColors(false)
-		bunt.SetColorSettings(bunt.AUTO, bunt.AUTO)
-	}
 	t.Cleanup(func() {
 		stdoutIsTerminal = isTerminal
 		resetColors()
 	})
 
 	for _, tt := range []struct {
-		name     string
-		terminal bool
-		term     string
-		args     []string
-		colored  bool
+		name      string
+		terminal  bool
+		term      string
+		colorterm string
+		args      []string
+		colored   bool
+		trueColor bool
 	}{
+		// In the automatic case, bunt only uses true color when COLORTERM says
+		// that the terminal supports it. An explicit --color assumes it.
 		{name: "terminal", terminal: true, term: "xterm", colored: true},
+		{name: "terminal with true color", terminal: true, term: "xterm", colorterm: "truecolor", colored: true, trueColor: true},
 		{name: "terminal with --color=auto", terminal: true, term: "xterm", args: []string{"--color=auto"}, colored: true},
 		{name: "terminal with --no-color", terminal: true, term: "xterm", args: []string{"--no-color"}, colored: false},
 		{name: "dumb terminal", terminal: true, term: "dumb", colored: false},
@@ -81,6 +85,7 @@ func TestColorOnTerminal(t *testing.T) {
 			resetColors()
 			t.Setenv("HELM_DIFF_COLOR", "")
 			t.Setenv("TERM", tt.term)
+			t.Setenv("COLORTERM", tt.colorterm)
 			stdoutIsTerminal = func() bool { return tt.terminal }
 
 			cmd := New()
@@ -93,6 +98,7 @@ func TestColorOnTerminal(t *testing.T) {
 			// The diff output is colored by ansi, the dyff output by bunt.
 			require.Equal(t, tt.colored, ansi.Color("x", "red") != "x", "ansi")
 			require.Equal(t, tt.colored, bunt.UseColors(), "bunt")
+			require.Equal(t, tt.trueColor, bunt.UseTrueColor(), "true color")
 		})
 	}
 }
