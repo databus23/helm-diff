@@ -32,6 +32,12 @@ The Helm Diff Plugin
   helm rollback will perform.
 `
 
+// stdoutIsTerminal reports whether stdout is a terminal. It is a variable so
+// that tests can replace it.
+var stdoutIsTerminal = func() bool {
+	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
 // New creates a new cobra client
 func New() *cobra.Command {
 	chartCommand := newChartCommand()
@@ -71,11 +77,16 @@ func New() *cobra.Command {
 				ansi.DisableColors(true)
 				bunt.SetColorSettings(bunt.OFF, bunt.OFF)
 			} else if !cmd.Flags().Changed("no-color") && fc == nil {
-				term := term.IsTerminal(int(os.Stdout.Fd()))
 				// https://github.com/databus23/helm-diff/issues/281
-				dumb := os.Getenv("TERM") == "dumb"
-				ansi.DisableColors(!term || dumb)
-				bunt.SetColorSettings(bunt.OFF, bunt.OFF)
+				if stdoutIsTerminal() && os.Getenv("TERM") != "dumb" {
+					ansi.DisableColors(false)
+					// Nobody asked for colors explicitly, so leave it to bunt
+					// to detect whether the terminal supports true color.
+					bunt.SetColorSettings(bunt.ON, bunt.AUTO)
+				} else {
+					ansi.DisableColors(true)
+					bunt.SetColorSettings(bunt.OFF, bunt.OFF)
+				}
 			}
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
