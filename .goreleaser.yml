@@ -12,7 +12,7 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -X github.com/databus23/helm-diff/v3/cmd.Version={{ .Version }}
+      - -s -w -X github.com/databus23/helm-diff/v3/cmd.Version={{ .Version }}
     goos:
       - freebsd
       - darwin
@@ -29,7 +29,7 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -X github.com/databus23/helm-diff/v3/cmd.Version={{ .Version }}
+      - -s -w -X github.com/databus23/helm-diff/v3/cmd.Version={{ .Version }}
     goos:
       - linux
     goarch:

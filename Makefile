@@ -4,7 +4,7 @@ VERSION := $(shell sed -n -e 's/version:[ "]*\([^"]*\).*/\1/p' plugin.yaml)
 HELM_PLUGINS := $(shell helm env HELM_PLUGINS)
 
 PKG:= github.com/databus23/helm-diff/v3
-LDFLAGS := -X $(PKG)/cmd.Version=$(VERSION)
+LDFLAGS := -s -w -X $(PKG)/cmd.Version=$(VERSION)
 
 GO ?= go
 
