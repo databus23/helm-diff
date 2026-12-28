@@ -72,6 +72,14 @@ func TestHelmDiffWithKubeContextReuseValues(t *testing.T) {
 	require.NoError(t, cmd.New().Execute())
 }
 
+func TestHelmDiffUpgradeDryRunClientRendersAsInstall(t *testing.T) {
+	h := setupHelmDiffTest(t)
+	defer h.cleanup()
+
+	os.Args = []string{"helm-diff", "upgrade", "--dry-run=client", "-f", "test/testdata/test-values.yaml", "test-release", "test/testdata/test-chart"}
+	require.NoError(t, cmd.New().Execute())
+}
+
 func TestHelmDiffRevisionWithKubeContext(t *testing.T) {
 	h := setupHelmDiffTest(t)
 	defer h.cleanup()
@@ -132,6 +140,11 @@ var helmSubcmdStubs = []fakeHelmSubcmd{
 	{
 		cmd:  []string{"template"},
 		args: []string{"test-release", "test/testdata/test-chart", "--values", "test/testdata/test-values.yaml", "--validate", "--is-upgrade"},
+	},
+	{
+		// --dry-run=client: neither --validate nor --is-upgrade
+		cmd:  []string{"template"},
+		args: []string{"test-release", "test/testdata/test-chart", "--values", "test/testdata/test-values.yaml"},
 	},
 	{
 		cmd:  []string{"get", "hooks"},

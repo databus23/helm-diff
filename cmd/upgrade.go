@@ -363,7 +363,8 @@ func (d *diffCmd) runHelm3() error {
 		return fmt.Errorf("Failed to get release %s in namespace %s: %w", d.release, d.storage(), err)
 	}
 
-	installManifest, err := d.template(!newInstall)
+	// Without cluster access the diff is shown as if it was an install, so render it like one.
+	installManifest, err := d.template(!newInstall && d.clusterAccessAllowed())
 	if err != nil {
 		return fmt.Errorf("Failed to render chart: %w", err)
 	}
