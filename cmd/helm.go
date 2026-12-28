@@ -541,10 +541,11 @@ func extractManifestFromHelmUpgradeDryRunOutput(s []byte, noHooks bool) []byte {
 		hooks = s[i:]
 	}
 
-	j := bytes.Index(hooks, []byte("MANIFEST:"))
+	// Match the whole line, because a hook can contain the same text.
+	j := bytes.Index(hooks, []byte("\nMANIFEST:\n"))
 	if j > -1 {
-		manifest = hooks[j:]
-		hooks = hooks[:j]
+		manifest = hooks[j+1:]
+		hooks = hooks[:j+1]
 	}
 
 	k := bytes.Index(manifest, []byte("\nNOTES:"))

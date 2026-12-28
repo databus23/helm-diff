@@ -457,6 +457,19 @@ spec:
 	  command: ["/opt/bats/bin/bats", "-t", "/tests/run.sh"]
 `
 
+	hooksWithMarker := `---
+# Source: mysql/templates/hook.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my1-mysql-hook
+  annotations:
+    "helm.sh/hook": pre-upgrade
+data:
+  MANIFEST: a.yaml
+  other: value
+`
+
 	header := `Release "my1" has been upgraded. Happy Helming!
 NAME: my1
 LAST DEPLOYED: Sun Feb 13 02:26:16 2022
@@ -508,6 +521,18 @@ To connect to your database directly from outside the K8s cluster:
 			description: "should output manifest if noHooks unspecified and input did not contain hooks",
 			s:           outputWithNoHooks,
 			noHooks:     false,
+			want:        manifest,
+		},
+		{
+			description: "should not cut off a hook that contains MANIFEST:",
+			s:           header + hooksWithMarker + "MANIFEST:\n" + manifest + notes,
+			noHooks:     false,
+			want:        manifest + hooksWithMarker,
+		},
+		{
+			description: "should not output a hook after one that contains MANIFEST: when noHooks specified",
+			s:           header + hooksWithMarker + hooks + "MANIFEST:\n" + manifest + notes,
+			noHooks:     true,
 			want:        manifest,
 		},
 	}
