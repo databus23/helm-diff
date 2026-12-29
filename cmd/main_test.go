@@ -46,7 +46,8 @@ func printFakeHelmOutput() {
 		return
 	}
 	if v, ok := os.LookupEnv("HELM_DIFF_FAKE_GET_ALL_OUTPUT"); ok && len(os.Args) > 2 && os.Args[1] == "get" && os.Args[2] == "all" {
-		fmt.Print(v)
+		// {release} stands for the release name, to tell the releases apart.
+		fmt.Print(strings.ReplaceAll(v, "{release}", os.Args[3]))
 		return
 	}
 	fmt.Print(os.Getenv("HELM_DIFF_FAKE_OUTPUT"))
