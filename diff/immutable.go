@@ -57,7 +57,7 @@ func immutableFieldChanges(oldContent, newContent *manifest.MappingResult) []str
 			return nil
 		}
 	}
-	if isHook(oldObj) || isHook(newObj) || !sameObject(oldObj, newObj) {
+	if isHook(oldObj) || isHook(newObj) || !sameObject(oldContent, newContent, oldObj, newObj) {
 		return nil
 	}
 
@@ -79,14 +79,15 @@ func isHook(obj map[string]interface{}) bool {
 }
 
 // sameObject reports whether two manifests of the same kind describe the same
-// object, by namespace and name.
-func sameObject(oldObj, newObj map[string]interface{}) bool {
-	for _, field := range []string{"metadata.namespace", "metadata.name"} {
-		if !reflect.DeepEqual(valueAt(oldObj, field), valueAt(newObj, field)) {
-			return false
-		}
+// object, by namespace and name. The namespace may be written out in only one
+// of them: equal mapping names, which hold the namespace with the release
+// namespace filled in, mean the same namespace too.
+func sameObject(oldContent, newContent *manifest.MappingResult, oldObj, newObj map[string]interface{}) bool {
+	if !reflect.DeepEqual(valueAt(oldObj, "metadata.name"), valueAt(newObj, "metadata.name")) {
+		return false
 	}
-	return true
+	return oldContent.Name == newContent.Name ||
+		reflect.DeepEqual(valueAt(oldObj, "metadata.namespace"), valueAt(newObj, "metadata.namespace"))
 }
 
 // valueAt returns the value found at the given dotted path, or nil when the
