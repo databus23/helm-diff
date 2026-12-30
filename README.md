@@ -171,7 +171,7 @@ Flags:
       --disable-validation[=true|false]           disables rendered templates validation against the Kubernetes cluster you are currently pointing to. This is the same validation performed on an install
       --dry-run string[="client"]                 --dry-run, --dry-run=client, or --dry-run=true disables cluster access and show diff as if it was install. Implies --install, --reset-values, and --disable-validation. --dry-run=server enables the cluster access with helm-get and the lookup template function.
       --enable-dns[=true|false]                   enable DNS lookups when rendering templates
-  -D, --find-renames float32                      Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+  -D, --find-renames float32                      Enable rename detection if set to any value greater than 0 (can also be set via the env var HELM_DIFF_FIND_RENAMES). If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
       --force-conflicts[=true|false]              if set server-side apply will force changes against conflicts. Without it, --three-way-merge warns of the conflicts the upgrade would fail on
   -h, --help[=true|false]                         help for diff
       --include-crds[=true|false]                 include CRDs in the diffing
@@ -203,10 +203,10 @@ Flags:
       --show-secrets-decoded[=true|false]         decode secret values in the output
       --skip-schema-validation[=true|false]       skip validation of the rendered manifests against the Kubernetes OpenAPI schema
       --storage-namespace string                  namespace where the helm release storage (Secret/ConfigMap) is located. Defaults to the target namespace (-n/--namespace)
-      --strip-trailing-cr[=true|false]            strip trailing carriage return on input
-      --suppress stringArray                      allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service')
+      --strip-trailing-cr[=true|false]            strip trailing carriage return on input (can also be set via the env var HELM_DIFF_STRIP_TRAILING_CR)
+      --suppress stringArray                      allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service'). Can also be set via the env var HELM_DIFF_SUPPRESS, as a comma-separated list
       --suppress-output-line-regex stringArray    a regex to suppress diff output lines that match
-  -q, --suppress-secrets[=true|false]             suppress secrets in the output
+  -q, --suppress-secrets[=true|false]             suppress secrets in the output (can also be set via the env var HELM_DIFF_SUPPRESS_SECRETS)
       --take-ownership[=true|false]               if set, upgrade will ignore the check for helm annotations and take ownership of the existing resources
       --three-way-merge[=true|false]              use three-way-merge to compute patch and generate diff output
       --three-way-merge-mode string               how --three-way-merge applies the computed patch. Must be "auto", "server" or "client". "server" dry-runs the patch against the API server, which requires the patch permission. "client" merges locally and needs read access only, at the cost of not applying server-side defaulting and mutating webhooks. "auto" uses the server and falls back to the client when patching is not permitted (default "auto")
@@ -415,7 +415,7 @@ Flags:
       --detailed-exitcode[=true|false]           return a non-zero exit code when there are changes
       --diff-tool string                         command used to compare the manifests instead of the built-in --output renderers (can also be set via the env var HELM_DIFF_TOOL). The old and the new manifest file paths are appended as the last two arguments
       --enable-dns[=true|false]                  enable DNS lookups when rendering templates
-  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0 (can also be set via the env var HELM_DIFF_FIND_RENAMES). If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
   -h, --help[=true|false]                        help for local
       --include-crds[=true|false]                include CRDs in the diffing
       --include-tests[=true|false]               enable the diffing of the helm test hooks
@@ -433,10 +433,10 @@ Flags:
       --set-string stringArray                   set STRING values on the command line (can specify multiple or separate values with commas: key1=val1,key2=val2)
       --show-secrets[=true|false]                do not redact secret values in the output
       --show-secrets-decoded[=true|false]        decode secret values in the output
-      --strip-trailing-cr[=true|false]           strip trailing carriage return on input
-      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service')
+      --strip-trailing-cr[=true|false]           strip trailing carriage return on input (can also be set via the env var HELM_DIFF_STRIP_TRAILING_CR)
+      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service'). Can also be set via the env var HELM_DIFF_SUPPRESS, as a comma-separated list
       --suppress-output-line-regex stringArray   a regex to suppress diff output lines that match
-  -q, --suppress-secrets[=true|false]            suppress secrets in the output
+  -q, --suppress-secrets[=true|false]            suppress secrets in the output (can also be set via the env var HELM_DIFF_SUPPRESS_SECRETS)
   -f, --values valueFiles                        specify values in a YAML file (can specify multiple) (default [])
 
 Global Flags:
@@ -518,7 +518,7 @@ Flags:
       --disable-validation[=true|false]           disables rendered templates validation against the Kubernetes cluster you are currently pointing to. This is the same validation performed on an install
       --dry-run string[="client"]                 --dry-run, --dry-run=client, or --dry-run=true disables cluster access and show diff as if it was install. Implies --install, --reset-values, and --disable-validation. --dry-run=server enables the cluster access with helm-get and the lookup template function.
       --enable-dns[=true|false]                   enable DNS lookups when rendering templates
-  -D, --find-renames float32                      Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+  -D, --find-renames float32                      Enable rename detection if set to any value greater than 0 (can also be set via the env var HELM_DIFF_FIND_RENAMES). If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
       --force-conflicts[=true|false]              if set server-side apply will force changes against conflicts. Without it, --three-way-merge warns of the conflicts the upgrade would fail on
   -h, --help[=true|false]                         help for upgrade
       --include-crds[=true|false]                 include CRDs in the diffing
@@ -549,10 +549,10 @@ Flags:
       --show-secrets-decoded[=true|false]         decode secret values in the output
       --skip-schema-validation[=true|false]       skip validation of the rendered manifests against the Kubernetes OpenAPI schema
       --storage-namespace string                  namespace where the helm release storage (Secret/ConfigMap) is located. Defaults to the target namespace (-n/--namespace)
-      --strip-trailing-cr[=true|false]            strip trailing carriage return on input
-      --suppress stringArray                      allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service')
+      --strip-trailing-cr[=true|false]            strip trailing carriage return on input (can also be set via the env var HELM_DIFF_STRIP_TRAILING_CR)
+      --suppress stringArray                      allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service'). Can also be set via the env var HELM_DIFF_SUPPRESS, as a comma-separated list
       --suppress-output-line-regex stringArray    a regex to suppress diff output lines that match
-  -q, --suppress-secrets[=true|false]             suppress secrets in the output
+  -q, --suppress-secrets[=true|false]             suppress secrets in the output (can also be set via the env var HELM_DIFF_SUPPRESS_SECRETS)
       --take-ownership[=true|false]               if set, upgrade will ignore the check for helm annotations and take ownership of the existing resources
       --three-way-merge[=true|false]              use three-way-merge to compute patch and generate diff output
       --three-way-merge-mode string               how --three-way-merge applies the computed patch. Must be "auto", "server" or "client". "server" dry-runs the patch against the API server, which requires the patch permission. "client" merges locally and needs read access only, at the cost of not applying server-side defaulting and mutating webhooks. "auto" uses the server and falls back to the client when patching is not permitted (default "auto")
@@ -587,7 +587,7 @@ Flags:
   -C, --context int                              output NUM lines of context around changes (default -1)
       --detailed-exitcode[=true|false]           return a non-zero exit code when there are changes
       --diff-tool string                         command used to compare the manifests instead of the built-in --output renderers (can also be set via the env var HELM_DIFF_TOOL). The old and the new manifest file paths are appended as the last two arguments
-  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0 (can also be set via the env var HELM_DIFF_FIND_RENAMES). If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
   -h, --help[=true|false]                        help for release
       --include-tests[=true|false]               enable the diffing of the helm test hooks
       --kube-context string                      name of the kubeconfig context to use
@@ -595,10 +595,10 @@ Flags:
       --output string                            Possible values: diff, simple, template, json, structured, dyff. When set to "template", use the env var HELM_DIFF_TPL to specify the template. (default "diff")
       --show-secrets[=true|false]                do not redact secret values in the output
       --show-secrets-decoded[=true|false]        decode secret values in the output
-      --strip-trailing-cr[=true|false]           strip trailing carriage return on input
-      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service')
+      --strip-trailing-cr[=true|false]           strip trailing carriage return on input (can also be set via the env var HELM_DIFF_STRIP_TRAILING_CR)
+      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service'). Can also be set via the env var HELM_DIFF_SUPPRESS, as a comma-separated list
       --suppress-output-line-regex stringArray   a regex to suppress diff output lines that match
-  -q, --suppress-secrets[=true|false]            suppress secrets in the output
+  -q, --suppress-secrets[=true|false]            suppress secrets in the output (can also be set via the env var HELM_DIFF_SUPPRESS_SECRETS)
 
 Global Flags:
       --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
@@ -631,7 +631,7 @@ Flags:
   -C, --context int                              output NUM lines of context around changes (default -1)
       --detailed-exitcode[=true|false]           return a non-zero exit code when there are changes
       --diff-tool string                         command used to compare the manifests instead of the built-in --output renderers (can also be set via the env var HELM_DIFF_TOOL). The old and the new manifest file paths are appended as the last two arguments
-  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0 (can also be set via the env var HELM_DIFF_FIND_RENAMES). If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
   -h, --help[=true|false]                        help for revision
       --include-tests[=true|false]               enable the diffing of the helm test hooks
       --kube-context string                      name of the kubeconfig context to use
@@ -641,10 +641,10 @@ Flags:
       --show-secrets[=true|false]                do not redact secret values in the output
       --show-secrets-decoded[=true|false]        decode secret values in the output
       --storage-namespace string                 namespace where the helm release storage (Secret/ConfigMap) is located. Defaults to the target namespace (-n/--namespace)
-      --strip-trailing-cr[=true|false]           strip trailing carriage return on input
-      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service')
+      --strip-trailing-cr[=true|false]           strip trailing carriage return on input (can also be set via the env var HELM_DIFF_STRIP_TRAILING_CR)
+      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service'). Can also be set via the env var HELM_DIFF_SUPPRESS, as a comma-separated list
       --suppress-output-line-regex stringArray   a regex to suppress diff output lines that match
-  -q, --suppress-secrets[=true|false]            suppress secrets in the output
+  -q, --suppress-secrets[=true|false]            suppress secrets in the output (can also be set via the env var HELM_DIFF_SUPPRESS_SECRETS)
 
 Global Flags:
       --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
@@ -672,7 +672,7 @@ Flags:
   -C, --context int                              output NUM lines of context around changes (default -1)
       --detailed-exitcode[=true|false]           return a non-zero exit code when there are changes
       --diff-tool string                         command used to compare the manifests instead of the built-in --output renderers (can also be set via the env var HELM_DIFF_TOOL). The old and the new manifest file paths are appended as the last two arguments
-  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0. If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
+  -D, --find-renames float32                     Enable rename detection if set to any value greater than 0 (can also be set via the env var HELM_DIFF_FIND_RENAMES). If specified, the value denotes the maximum fraction of changed content as lines added + removed compared to total lines in a diff for considering it a rename. Only objects of the same Kind are attempted to be matched
   -h, --help[=true|false]                        help for rollback
       --include-tests[=true|false]               enable the diffing of the helm test hooks
       --kube-context string                      name of the kubeconfig context to use
@@ -682,10 +682,10 @@ Flags:
       --show-secrets[=true|false]                do not redact secret values in the output
       --show-secrets-decoded[=true|false]        decode secret values in the output
       --storage-namespace string                 namespace where the helm release storage (Secret/ConfigMap) is located. Defaults to the target namespace (-n/--namespace)
-      --strip-trailing-cr[=true|false]           strip trailing carriage return on input
-      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service')
+      --strip-trailing-cr[=true|false]           strip trailing carriage return on input (can also be set via the env var HELM_DIFF_STRIP_TRAILING_CR)
+      --suppress stringArray                     allows suppression of the kinds listed in the diff output (can specify multiple, like '--suppress Deployment --suppress Service'). Can also be set via the env var HELM_DIFF_SUPPRESS, as a comma-separated list
       --suppress-output-line-regex stringArray   a regex to suppress diff output lines that match
-  -q, --suppress-secrets[=true|false]            suppress secrets in the output
+  -q, --suppress-secrets[=true|false]            suppress secrets in the output (can also be set via the env var HELM_DIFF_SUPPRESS_SECRETS)
 
 Global Flags:
       --color      color output. Also accepts always, never and auto, the values of the global --color flag of Helm 4. You can control the value for this flag via HELM_DIFF_COLOR=[true|false]. If both --no-color and --color are unspecified, coloring enabled only when the stdout is a term and TERM is not "dumb"
