@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -587,7 +586,7 @@ Plan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.
 
 	t.Run("OnChangeCustomTemplate", func(t *testing.T) {
 		var buf1 bytes.Buffer
-		os.Setenv("HELM_DIFF_TPL", "testdata/customTemplate.tpl")
+		t.Setenv("HELM_DIFF_TPL", "testdata/customTemplate.tpl")
 		diffOptions := Options{OutputFormat: "template", OutputContext: 10, StripTrailingCR: false, ShowSecrets: true, ShowSecretsDecoded: false, SuppressedKinds: []string{}, FindRenames: 0.0, SuppressedOutputLineRegex: []string{}}
 
 		if changesSeen := Manifests(specBeta, specRelease, &diffOptions, &buf1); !changesSeen {
@@ -596,6 +595,98 @@ Plan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.
 
 		require.Equal(t, "Resource name: nginx\n", buf1.String())
 	})
+}
+
+func TestTemplateChangePaths(t *testing.T) {
+	t.Setenv("HELM_DIFF_TPL", "testdata/changePaths.tpl")
+	const resource = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  selector:
+    matchLabels:
+      component: %s
+  template:
+    spec:
+      containers:
+      - image: %s
+        args: ["serve", "%s"]
+`
+	old := manifest.Parse([]byte(fmt.Sprintf(resource, "api", "web:v1", "a")), "default", false)
+	newer := manifest.Parse([]byte(fmt.Sprintf(resource, "backend", "web:v2", "b")), "default", false)
+	for _, tc := range []struct {
+		name     string
+		kinds    []string
+		suppress []string
+		want     string
+	}{
+		{
+			name: "object keys and list indices",
+			want: "web MODIFY spec.selector.matchLabels.component spec.template.spec.containers[0].args[1] spec.template.spec.containers[0].image",
+		},
+		{
+			name:     "partially suppressed",
+			suppress: []string{"args:", "image:"},
+			want:     "web MODIFY spec.selector.matchLabels.component",
+		},
+		{
+			name:     "fully suppressed",
+			suppress: []string{".*"},
+			want:     "web MODIFY_SUPPRESSED",
+		},
+		{
+			name:  "hidden kind",
+			kinds: []string{"Deployment"},
+			want:  "web MODIFY",
+		},
+		{
+			name:     "suppression leaves invalid YAML",
+			suppress: []string{"^metadata:"},
+			want:     "web MODIFY",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			opts := Options{
+				OutputFormat:              "template",
+				SuppressedKinds:           tc.kinds,
+				SuppressedOutputLineRegex: tc.suppress,
+			}
+			require.True(t, Manifests(old, newer, &opts, &output))
+			require.Equal(t, tc.want+"\n", output.String())
+		})
+	}
+}
+
+func TestTemplateChangePathsPreservesLineOnlyChanges(t *testing.T) {
+	t.Setenv("HELM_DIFF_TPL", "testdata/changePaths.tpl")
+	const resource = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  key: "
+	old := manifest.Parse([]byte(resource+"before\n"), "default", false)
+	reformatted := manifest.Parse([]byte(resource+"\"before\"\n"), "default", false)
+	opts := Options{OutputFormat: "template"}
+	var output bytes.Buffer
+	require.True(t, Manifests(old, reformatted, &opts, &output))
+	require.Equal(t, "web MODIFY\n", output.String())
+}
+
+func TestTemplateChangePathsAddRemove(t *testing.T) {
+	t.Setenv("HELM_DIFF_TPL", "testdata/changePaths.tpl")
+	const resource = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n"
+	old := manifest.Parse([]byte(resource+"  removed: one\n"), "default", false)
+	newer := manifest.Parse([]byte(resource+"  added: two\n"), "default", false)
+	opts := Options{OutputFormat: "template"}
+	var output bytes.Buffer
+	require.True(t, Manifests(old, newer, &opts, &output))
+	require.Equal(t, "web MODIFY data.added data.removed\n", output.String())
+
+	output.Reset()
+	require.True(t, Manifests(nil, newer, &opts, &output))
+	require.Equal(t, "web ADD\n", output.String())
+
+	output.Reset()
+	require.True(t, Manifests(old, nil, &opts, &output))
+	require.Equal(t, "web REMOVE\n", output.String())
 }
 
 func TestStructuredOutputModify(t *testing.T) {

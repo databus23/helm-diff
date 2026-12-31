@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/aryann/difflib"
 )
 
 const (
@@ -180,17 +178,7 @@ func writeDiffToolSides(r *Report, oldPath, newPath string) error {
 			_, _ = current.WriteString(placeholder)
 			_, _ = next.WriteString(placeholder)
 		default:
-			for _, record := range entry.Diffs {
-				switch record.Delta {
-				case difflib.Common:
-					_, _ = current.WriteString(record.Payload + "\n")
-					_, _ = next.WriteString(record.Payload + "\n")
-				case difflib.LeftOnly:
-					_, _ = current.WriteString(record.Payload + "\n")
-				case difflib.RightOnly:
-					_, _ = next.WriteString(record.Payload + "\n")
-				}
-			}
+			entry.writeManifestSides(&current, &next)
 		}
 	}
 

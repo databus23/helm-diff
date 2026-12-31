@@ -219,6 +219,21 @@ Additional help topics:
 Use "diff [command] --help" for more information about a command.
 ```
 
+### Changed paths in custom templates
+
+With `--output template`, a custom `HELM_DIFF_TPL` file can use `.ChangePaths` to list the fields that changed on each modified resource.
+
+```gotemplate
+{{- range . }}
+{{ .Kind }}/{{ .Name }}{{ range .ChangePaths }} {{ . }}{{ end }}
+{{- end }}
+```
+
+For example, this can print `Deployment/web spec.selector.matchLabels.component spec.template.spec.containers[0].image`.
+Paths use the same dotted names and list indices as structured output. The template receives only paths, with no field values.
+
+Paths are computed after secret redaction and line suppression. The list is empty for suppressed kinds, whole-resource additions and removals, and changes to formatting alone. If a line filter leaves invalid YAML, the resource still appears with an empty path list.
+
 ### Structured JSON output
 
 Set `--output structured` (or `HELM_DIFF_OUTPUT=structured`) to emit machine-readable JSON. Each entry reports the Kubernetes object metadata, resource existence, and per-field changes using JSON Pointer paths:
