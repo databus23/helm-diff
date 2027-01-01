@@ -1016,6 +1016,41 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 	}
 }
 
+func TestStructuredOutputNullFieldOnlyChangeIsNotListed(t *testing.T) {
+	ansi.DisableColors(true)
+	const header = "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: widget\nspec:\n  keep: true\n"
+
+	for _, tc := range []struct {
+		name    string
+		oldSpec string
+		newSpec string
+	}{
+		{
+			name:    "null field added",
+			newSpec: "  selector:\n",
+		},
+		{
+			name:    "null field removed",
+			oldSpec: "  selector:\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldIndex := manifest.Parse([]byte(header+tc.oldSpec), "prod", true)
+			newIndex := manifest.Parse([]byte(header+tc.newSpec), "prod", true)
+
+			var buf bytes.Buffer
+			// Kubernetes treats a null field like an absent one, so a null
+			// field that is the only difference is not a change: the resource
+			// is not listed and no change is reported.
+			require.False(t, Manifests(oldIndex, newIndex, &Options{OutputFormat: "structured"}, &buf))
+
+			var entries []StructuredEntry
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &entries))
+			require.Empty(t, entries)
+		})
+	}
+}
+
 func TestStructuredOutputAdditionalScenarios(t *testing.T) {
 	ansi.DisableColors(true)
 	opts := &Options{OutputFormat: "structured"}
