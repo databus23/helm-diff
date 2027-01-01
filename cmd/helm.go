@@ -269,10 +269,11 @@ func (d *diffCmd) reuseFlag() string {
 // supportedReuseFlag returns reuseFlag, or an error if the installed Helm does not have that flag.
 func (d *diffCmd) supportedReuseFlag() (string, error) {
 	flag := d.reuseFlag()
-	if flag == "--reset-then-reuse-values" {
-		if err := requireResetThenReuseValues(); err != nil {
-			return "", err
-		}
+	if flag != "--reset-then-reuse-values" {
+		return flag, nil
+	}
+	if err := requireResetThenReuseValues(); err != nil {
+		return "", err
 	}
 	return flag, nil
 }
