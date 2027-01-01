@@ -7,7 +7,7 @@ github:
   controls:
     githubActionMustComeFromAuthorizedSources:
       includePlumberDefaults: true
-      # third-party actions the CI workflow runs
+      # third-party actions the workflows run; the rest are in Plumber's defaults
       trustedGithubActions:
         - Vampire/setup-wsl
         - egor-tensin/setup-cygwin
