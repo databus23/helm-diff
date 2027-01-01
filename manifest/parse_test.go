@@ -271,6 +271,58 @@ spec:
 	)
 }
 
+func TestParseRecordsSourceTemplate(t *testing.T) {
+	// The "# Source:" comment is read before normalizing, which drops it, so
+	// that helm diff release can match resources by template either way.
+	tests := []struct {
+		name      string
+		manifest  string
+		normalize bool
+		want      string
+	}{
+		{
+			name: "source comment",
+			manifest: `# Source: chart/templates/cm.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+`,
+			want: "chart/templates/cm.yaml",
+		},
+		{
+			name: "source comment is kept when normalizing",
+			manifest: `# Source: chart/templates/cm.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+`,
+			normalize: true,
+			want:      "chart/templates/cm.yaml",
+		},
+		{
+			name: "no source comment",
+			manifest: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: example
+`,
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := Parse([]byte(tt.manifest), "default", tt.normalize)
+			require.Len(t, result, 1)
+			mapping, ok := result["default, example, ConfigMap (v1)"]
+			require.True(t, ok, "expected resource in %v", foundObjects(result))
+			require.Equal(t, tt.want, mapping.Source)
+		})
+	}
+}
+
 func TestPodNamespace(t *testing.T) {
 	spec, err := os.ReadFile("testdata/pod_namespace.yaml")
 	require.NoError(t, err)

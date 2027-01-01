@@ -2239,14 +2239,26 @@ spec:
 	})
 }
 
+// Manifests without a "# Source:" comment, such as the items of a List, keep
+// being matched by their first line, whether manifests are normalized or not.
 func TestReleasesMatchManifestsWithoutSource(t *testing.T) {
 	ansi.DisableColors(true)
 
-	release := func(name string) map[string]*manifest.MappingResult {
-		return manifest.Parse([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: "+name), "default", false)
-	}
+	for _, tt := range []struct {
+		name      string
+		normalize bool
+	}{
+		{name: "plain", normalize: false},
+		{name: "normalized", normalize: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := func(name string) map[string]*manifest.MappingResult {
+				return manifest.Parse([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: "+name), "default", tt.normalize)
+			}
 
-	var buf bytes.Buffer
-	require.True(t, Releases(release("blue"), release("green"), &Options{OutputFormat: "simple"}, &buf))
-	require.Equal(t, "apiVersion: v1 to be changed.\nPlan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.\n", buf.String())
+			var buf bytes.Buffer
+			require.True(t, Releases(release("blue"), release("green"), &Options{OutputFormat: "simple"}, &buf))
+			require.Equal(t, "apiVersion: v1 to be changed.\nPlan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.\n", buf.String())
+		})
+	}
 }
