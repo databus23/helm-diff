@@ -27,6 +27,11 @@ type helmDiffTestHelper struct {
 
 func setupHelmDiffTest(t *testing.T) *helmDiffTestHelper {
 	t.Helper()
+	t.Helper()
+	t.Setenv("HELM_DIFF_FIND_RENAMES", "")
+	t.Setenv("HELM_DIFF_STRIP_TRAILING_CR", "")
+	t.Setenv("HELM_DIFF_SUPPRESS", "")
+	t.Setenv("HELM_DIFF_SUPPRESS_SECRETS", "")
 	os.Setenv(env, envValue)
 
 	h := &helmDiffTestHelper{
