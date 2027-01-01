@@ -61,6 +61,10 @@ func TestManifestsCustomResourceOfKindSecret(t *testing.T) {
 			out.Reset()
 			require.True(t, Manifests(nil, secretIndex(key, customSecretNew), &options, &out))
 			require.Contains(t, out.String(), "+     region: us-east-1\n")
+
+			out.Reset()
+			require.True(t, Manifests(secretIndex(key, customSecretOld), nil, &options, &out))
+			require.Contains(t, out.String(), "-     region: eu-west-1\n")
 		})
 	}
 }
@@ -86,4 +90,16 @@ func TestManifestsCoreSecretComparedWithCustomResource(t *testing.T) {
 	require.Contains(t, out.String(), "-     region: us-east-1\n")
 	require.Contains(t, out.String(), "+   password: '++++++++ # (11 bytes)'")
 	require.NotContains(t, out.String(), "c3VwZXJzZWNyZXQ=")
+
+	// Decoding leaves the custom resource as it is too.
+	options.ShowSecretsDecoded = true
+	out.Reset()
+	require.True(t, Manifests(secretIndex(coreKey, coreSecret), secretIndex(customKey, customSecretNew), options, &out))
+	require.Contains(t, out.String(), "-   password: supersecret\n")
+	require.Contains(t, out.String(), "+     region: us-east-1\n")
+
+	out.Reset()
+	require.True(t, Manifests(secretIndex(customKey, customSecretNew), secretIndex(coreKey, coreSecret), options, &out))
+	require.Contains(t, out.String(), "-     region: us-east-1\n")
+	require.Contains(t, out.String(), "+   password: supersecret\n")
 }
