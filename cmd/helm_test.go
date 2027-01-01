@@ -530,7 +530,13 @@ To connect to your database directly from outside the K8s cluster:
 			want:        manifest + hooksWithMarker,
 		},
 		{
-			description: "should not output a hook after one that contains MANIFEST: when noHooks specified",
+			description: "should keep the hooks after one that contains MANIFEST:",
+			s:           header + hooksWithMarker + hooks + "MANIFEST:\n" + manifest + notes,
+			noHooks:     false,
+			want:        manifest + hooksWithMarker + hooks,
+		},
+		{
+			description: "should output only the manifest when a hook contains MANIFEST: and noHooks is specified",
 			s:           header + hooksWithMarker + hooks + "MANIFEST:\n" + manifest + notes,
 			noHooks:     true,
 			want:        manifest,
