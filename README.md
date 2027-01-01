@@ -232,7 +232,7 @@ With `--output template`, a custom `HELM_DIFF_TPL` file can use `.ChangePaths` t
 For example, this can print `Deployment/web spec.selector.matchLabels.component spec.template.spec.containers[0].image`.
 Paths use the same dotted names and list indices as structured output. The template receives only paths, with no field values.
 
-Paths are computed after secret redaction and line suppression. The list is empty for suppressed kinds, whole-resource additions and removals, and changes to formatting alone. If a line filter leaves invalid YAML, the resource still appears with an empty path list.
+Paths are computed after secret redaction and line suppression, so with `--suppress-output-line-regex` they can differ from structured output, which is built from the unfiltered manifests. The list is empty for suppressed kinds, whole-resource additions and removals, and changes to formatting alone. If a line filter leaves invalid YAML, the resource still appears with an empty path list.
 
 ### Structured JSON output
 
