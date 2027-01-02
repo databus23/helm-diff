@@ -437,8 +437,12 @@ func preHandleSecrets(old, new *manifest.MappingResult) (v1.Secret, v1.Secret, e
 
 // redactSecrets redacts secrets from the diff output.
 func redactSecrets(old, new *manifest.MappingResult) {
-	if (old != nil && old.Kind != kindSecret) || (new != nil && new.Kind != kindSecret) {
-		return
+	// Only a Secret is rewritten, also when it is compared with another kind.
+	if old != nil && old.Kind != kindSecret {
+		old = nil
+	}
+	if new != nil && new.Kind != kindSecret {
+		new = nil
 	}
 	serializer := json.NewYAMLSerializer(json.DefaultMetaFactory, scheme.Scheme, scheme.Scheme)
 
