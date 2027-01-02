@@ -2218,6 +2218,47 @@ metadata:
 }]`, buf.String())
 }
 
+// Normalizing drops the "# Source:" comment of a manifest, which helm diff
+// release needs to match the resources of the two releases.
+func TestReleasesMatchNormalizedManifestsByTemplate(t *testing.T) {
+	ansi.DisableColors(true)
+
+	release := func(name, extra string) map[string]*manifest.MappingResult {
+		return manifest.Parse([]byte(`
+---
+# Source: nginx/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: `+name+`
+---
+# Source: nginx/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: `+name+extra), "default", true)
+	}
+	oldRelease := release("blue", "")
+	newRelease := release("green", `
+---
+# Source: nginx/templates/account.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent
+`)
+
+	var buf bytes.Buffer
+	diffOptions := Options{OutputFormat: "simple", OutputContext: 10}
+	require.True(t, Releases(oldRelease, newRelease, &diffOptions, &buf))
+
+	require.Equal(t, `nginx/templates/configmap.yaml to be changed.
+nginx/templates/service.yaml to be changed.
+nginx/templates/account.yaml to be added.
+Plan: 1 to add, 2 to change, 0 to destroy, 0 to change ownership.
+`, buf.String())
+}
+
 func TestReleasesTemplateOutputWithSuppressedLines(t *testing.T) {
 	ansi.DisableColors(true)
 
@@ -2287,4 +2328,28 @@ spec:
   "change": "MODIFY_SUPPRESSED"
 }]`, buf.String())
 	})
+}
+
+// Manifests without a "# Source:" comment, such as the items of a List, keep
+// being matched by their first line, whether manifests are normalized or not.
+func TestReleasesMatchManifestsWithoutSource(t *testing.T) {
+	ansi.DisableColors(true)
+
+	for _, tt := range []struct {
+		name      string
+		normalize bool
+	}{
+		{name: "plain", normalize: false},
+		{name: "normalized", normalize: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := func(name string) map[string]*manifest.MappingResult {
+				return manifest.Parse([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: "+name), "default", tt.normalize)
+			}
+
+			var buf bytes.Buffer
+			require.True(t, Releases(release("blue"), release("green"), &Options{OutputFormat: "simple"}, &buf))
+			require.Equal(t, "apiVersion: v1 to be changed.\nPlan: 0 to add, 1 to change, 0 to destroy, 0 to change ownership.\n", buf.String())
+		})
+	}
 }
