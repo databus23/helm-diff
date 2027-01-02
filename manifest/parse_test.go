@@ -1,6 +1,7 @@
 package manifest_test
 
 import (
+	"fmt"
 	"os"
 	"sort"
 	"strings"
@@ -392,6 +393,42 @@ func TestEmpty(t *testing.T) {
 		[]string{},
 		foundObjects(Parse(spec, "default", false)),
 	)
+}
+
+// Helm copies the files of the crds directory as they are written, so a
+// separator line can end in spaces, a comment or a carriage return.
+func TestParseSeparatorLines(t *testing.T) {
+	const (
+		first  = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: first\n"
+		second = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: second\n"
+	)
+
+	for name, spec := range map[string]string{
+		"plain":           first + "---\n" + second,
+		"trailing spaces": first + "--- \t\n" + second,
+		"comment":         first + "--- # second\n" + second,
+		"CRLF":            strings.ReplaceAll(first+"---\n"+second, "\n", "\r\n"),
+	} {
+		for _, normalize := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, normalize=%t", name, normalize), func(t *testing.T) {
+				result := Parse([]byte(spec), "default", normalize)
+				require.Equal(t,
+					[]string{"default, first, ConfigMap (v1)", "default, second, ConfigMap (v1)"},
+					foundObjects(result),
+				)
+				require.NotContains(t, result["default, first, ConfigMap (v1)"].Content, "second")
+			})
+		}
+	}
+}
+
+func TestParseKeepsDashesInsideDocument(t *testing.T) {
+	spec := "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: first\n" +
+		"data:\n  doc: |\n    a: 1\n    ---\n    b: 2\n# x\n#---\n"
+
+	result := Parse([]byte(spec), "default", false)
+	require.Equal(t, []string{"default, first, ConfigMap (v1)"}, foundObjects(result))
+	require.Contains(t, result["default, first, ConfigMap (v1)"].Content, "    ---\n    b: 2")
 }
 
 func TestBaseNameAnnotation(t *testing.T) {
