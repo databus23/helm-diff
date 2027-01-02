@@ -109,8 +109,7 @@ func (d *release) differentiateHelm3() error {
 	}
 
 	if releaseChart1 != releaseChart2 {
-		fmt.Printf("Error : Incomparable Releases \n Unable to compare releases from two different charts \"%s\", \"%s\". \n try helm diff release --help to know more \n", releaseChart1, releaseChart2)
-		return nil
+		return fmt.Errorf("incomparable releases: unable to compare releases from two different charts %q and %q, try `helm diff release --help` to know more", releaseChart1, releaseChart2)
 	}
 	oldSpecs := manifest.Parse(releaseResponse1, namespace1, d.normalizeManifests, excludes...)
 	newSpecs := manifest.Parse(releaseResponse2, namespace2, d.normalizeManifests, excludes...)
