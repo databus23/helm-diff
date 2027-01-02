@@ -52,6 +52,18 @@ func TestLoadFromKey(t *testing.T) {
 	}
 }
 
+func TestTemplateEntryComparison(t *testing.T) {
+	tpl, err := newTemplate("entries").Parse(`{{range .}}{{if eq . (index $ 0)}}{{.}}{{end}}{{end}}`)
+	require.NoError(t, err)
+	report := &Report{Entries: []ReportEntry{
+		{Key: "default, web, Deployment (apps)", ChangeType: changeTypeModify},
+		{Key: "default, api, Service (v1)", ChangeType: changeTypeAdd},
+	}}
+	var output bytes.Buffer
+	templateReportPrinter(tpl)(report, &output)
+	require.Equal(t, "{default web Deployment apps MODIFY}\n", output.String())
+}
+
 func TestPrintDyffReport(t *testing.T) {
 	report := &Report{
 		Entries: []ReportEntry{

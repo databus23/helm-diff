@@ -10,12 +10,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"text/template"
 
 	"github.com/aryann/difflib"
 	"github.com/gonvenience/ytbx"
 	"github.com/homeport/dyff/pkg/dyff"
 	"github.com/mgutz/ansi"
+
+	"github.com/databus23/helm-diff/v3/manifest"
 )
 
 // Report to store report data and format
@@ -117,6 +120,23 @@ func dyffShows(entry ReportEntry) bool {
 	return !containsKind(entry.SuppressedKinds, entry.Kind) && len(entry.Diffs) > 0
 }
 
+// writeManifestSides reconstructs both documents from the report after
+// secret redaction and line suppression. Callers check kind suppression first.
+func (entry ReportEntry) writeManifestSides(before, after io.StringWriter) {
+	for _, record := range entry.Diffs {
+		line := record.Payload + "\n"
+		switch record.Delta {
+		case difflib.Common:
+			_, _ = before.WriteString(line)
+			_, _ = after.WriteString(line)
+		case difflib.LeftOnly:
+			_, _ = before.WriteString(line)
+		case difflib.RightOnly:
+			_, _ = after.WriteString(line)
+		}
+	}
+}
+
 func printDyffReport(r *Report, to io.Writer) {
 	currentFile, _ := os.CreateTemp("", "existing-values")
 	defer func() {
@@ -135,17 +155,7 @@ func printDyffReport(r *Report, to io.Writer) {
 		}
 		_, _ = currentFile.WriteString("---\n")
 		_, _ = newFile.WriteString("---\n")
-		for _, record := range entry.Diffs {
-			switch record.Delta {
-			case difflib.Common:
-				_, _ = currentFile.WriteString(record.Payload + "\n")
-				_, _ = newFile.WriteString(record.Payload + "\n")
-			case difflib.LeftOnly:
-				_, _ = currentFile.WriteString(record.Payload + "\n")
-			case difflib.RightOnly:
-				_, _ = newFile.WriteString(record.Payload + "\n")
-			}
-		}
+		entry.writeManifestSides(currentFile, newFile)
 	}
 	_ = currentFile.Close()
 	_ = newFile.Close()
@@ -402,7 +412,6 @@ func printStructuredReport(r *Report, to io.Writer) {
 	}
 }
 
-// report with template output will only have access to ReportTemplateSpec.
 // This function reverts parsedMetadata.String()
 // The name is not limited to DNS subdomain characters: RBAC objects, for
 // example, may be named system:auth-delegator.
@@ -419,17 +428,51 @@ func (t *ReportTemplateSpec) loadFromKey(key string) error {
 	return errors.New("key string didn't match regexp")
 }
 
-// load and print report for template output
+// Keep template entries comparable for templates that use eq. Calculate
+// field changes only when a template actually requests ChangePaths.
+type templateEntry struct {
+	ReportTemplateSpec
+	source *ReportEntry
+}
+
+func (t templateEntry) String() string {
+	return fmt.Sprint(t.ReportTemplateSpec)
+}
+
+func (t templateEntry) ChangePaths() []string {
+	entry := t.source
+	if entry.ChangeType != changeTypeModify || containsKind(entry.SuppressedKinds, entry.Kind) {
+		return nil
+	}
+
+	var before, after strings.Builder
+	entry.writeManifestSides(&before, &after)
+	structured, err := buildStructuredEntry(entry.Key, entry.ChangeType, entry.Kind, nil,
+		&manifest.MappingResult{Content: before.String()},
+		&manifest.MappingResult{Content: after.String()})
+	if err != nil {
+		// Suppressing lines can leave invalid YAML. Keep the resource in
+		// the report without falling back to the unfiltered manifests.
+		return nil
+	}
+	paths := make([]string, 0, len(structured.Changes))
+	for _, change := range structured.Changes {
+		paths = append(paths, formatPath([]string{change.Path, change.Field}))
+	}
+	return paths
+}
+
 func templateReportPrinter(t *template.Template) func(r *Report, to io.Writer) {
 	return func(r *Report, to io.Writer) {
-		var templateDataArray []ReportTemplateSpec
+		var templateDataArray []templateEntry
 
-		for _, entry := range r.Entries {
+		for i := range r.Entries {
+			entry := &r.Entries[i]
 			key := entry.manifestKey
 			if key == "" {
 				key = entry.Key
 			}
-			templateData := ReportTemplateSpec{}
+			templateData := templateEntry{source: entry}
 			err := templateData.loadFromKey(key)
 			if err != nil {
 				log.Println("error processing report entry")
