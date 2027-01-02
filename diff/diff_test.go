@@ -1054,6 +1054,34 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 				NewValue: map[string]interface{}{"name": "object"}}},
 		},
 		{
+			name:     "null field added",
+			newSpec:  "  selector:\n  extra: 1\n",
+			expected: []FieldChange{{Path: "spec", Field: "extra", Change: "add", NewValue: float64(1)}},
+		},
+		{
+			name:     "null field added to a list element",
+			oldSpec:  "  volumes:\n  - name: data\n",
+			newSpec:  "  volumes:\n  - name: logs\n    emptyDir:\n",
+			expected: []FieldChange{{Path: "spec.volumes[0]", Field: "name", Change: "replace", OldValue: "data", NewValue: "logs"}},
+		},
+		{
+			name:     "null field of an added object",
+			newSpec:  "  value:\n    name: object\n    labels:\n",
+			expected: []FieldChange{{Path: "spec.value", Field: "name", Change: "add", NewValue: "object"}},
+		},
+		{
+			name:     "null field removed",
+			oldSpec:  "  selector:\n",
+			newSpec:  "  extra: 1\n",
+			expected: []FieldChange{{Path: "spec", Field: "extra", Change: "add", NewValue: float64(1)}},
+		},
+		{
+			name:     "field set to null",
+			oldSpec:  "  replicas: 2\n",
+			newSpec:  "  replicas:\n",
+			expected: []FieldChange{{Path: "spec", Field: "replicas", Change: "remove", OldValue: float64(2)}},
+		},
+		{
 			name:     "fields of an added object stay separate changes",
 			newSpec:  "  value:\n    name: object\n",
 			expected: []FieldChange{{Path: "spec.value", Field: "name", Change: "add", NewValue: "object"}},
@@ -1075,6 +1103,41 @@ func TestStructuredOutputEmptyAndRetypedValues(t *testing.T) {
 			require.NoError(t, json.Unmarshal(buf.Bytes(), &entries))
 			require.Len(t, entries, 1)
 			require.Equal(t, tc.expected, entries[0].Changes)
+		})
+	}
+}
+
+func TestStructuredOutputNullFieldOnlyChangeIsNotListed(t *testing.T) {
+	ansi.DisableColors(true)
+	const header = "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: widget\nspec:\n  keep: true\n"
+
+	for _, tc := range []struct {
+		name    string
+		oldSpec string
+		newSpec string
+	}{
+		{
+			name:    "null field added",
+			newSpec: "  selector:\n",
+		},
+		{
+			name:    "null field removed",
+			oldSpec: "  selector:\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldIndex := manifest.Parse([]byte(header+tc.oldSpec), "prod", true)
+			newIndex := manifest.Parse([]byte(header+tc.newSpec), "prod", true)
+
+			var buf bytes.Buffer
+			// Kubernetes treats a null field like an absent one, so a null
+			// field that is the only difference is not a change: the resource
+			// is not listed and no change is reported.
+			require.False(t, Manifests(oldIndex, newIndex, &Options{OutputFormat: "structured"}, &buf))
+
+			var entries []StructuredEntry
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &entries))
+			require.Empty(t, entries)
 		})
 	}
 }

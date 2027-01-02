@@ -231,21 +231,24 @@ func walkPatch(changes *[]FieldChange, tokens []string, patchNode, oldNode, newN
 			Field: field,
 		}
 
-		if patchNode == nil {
+		switch {
+		case patchNode == nil && oldNode == nil:
+			// A null in the patch stands for a removed field, but also for one
+			// that the new manifest sets to null. Without an old value there is
+			// nothing to remove: Kubernetes treats a null field like an absent one.
+			return nil
+		case patchNode == nil:
 			change.Change = "remove"
 			change.OldValue = oldNode
-		} else {
-			if oldNode == nil {
-				change.Change = "add"
-				change.NewValue = newNode
-			} else {
-				if reflect.DeepEqual(oldNode, newNode) {
-					return nil
-				}
-				change.Change = "replace"
-				change.OldValue = oldNode
-				change.NewValue = newNode
-			}
+		case oldNode == nil:
+			change.Change = "add"
+			change.NewValue = newNode
+		case reflect.DeepEqual(oldNode, newNode):
+			return nil
+		default:
+			change.Change = "replace"
+			change.OldValue = oldNode
+			change.NewValue = newNode
 		}
 		*changes = append(*changes, change)
 	}
