@@ -23,6 +23,9 @@ const (
 
 var yamlSeparator = []byte("\n---\n")
 
+// yamlSeparatorStart is what every separator line starts with.
+var yamlSeparatorStart = []byte("\n---")
+
 // metadataLineRegex matches the top-level `metadata:` key of a manifest.
 var metadataLineRegex = regexp.MustCompile(`^metadata:[ \t]*(#.*)?$`)
 
@@ -189,9 +192,22 @@ func scanYamlSpecs(data []byte, atEOF bool) (advance int, token []byte, err erro
 	if atEOF && len(data) == 0 {
 		return 0, nil, nil
 	}
-	if i := bytes.Index(data, yamlSeparator); i >= 0 {
-		// We have a full newline-terminated line.
-		return i + len(yamlSeparator), data[0:i], nil
+	for start := 0; ; {
+		i := bytes.Index(data[start:], yamlSeparatorStart)
+		if i < 0 {
+			break
+		}
+		i += start
+		start = i + len(yamlSeparatorStart)
+		end := bytes.IndexByte(data[start:], '\n')
+		if end < 0 {
+			break
+		}
+		// We have a full newline-terminated line. It may end in spaces, a
+		// comment or a carriage return.
+		if isBlankOrComment(string(data[start : start+end])) {
+			return start + end + 1, data[0:i], nil
+		}
 	}
 	// If we're at EOF, we have a final, non-terminated line. Return it.
 	if atEOF {
