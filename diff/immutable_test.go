@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/mgutz/ansi"
@@ -17,6 +18,9 @@ func TestImmutableFieldWarnings(t *testing.T) {
 
 	resource := func(key, kind, content string) map[string]*manifest.MappingResult {
 		return map[string]*manifest.MappingResult{key: {Name: key, Kind: kind, Content: content}}
+	}
+	inNamespace := func(namespace, content string) string {
+		return strings.Replace(content, "metadata:\n", "metadata:\n  namespace: "+namespace+"\n", 1)
 	}
 	statefulSet := func(serviceName, extra string) string {
 		return "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\nspec:\n  serviceName: " + serviceName + "\n" +
@@ -53,6 +57,18 @@ func TestImmutableFieldWarnings(t *testing.T) {
 			name:       "deployment selector change",
 			old:        resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
 			new:        resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web-v2", 1)),
+			wantStderr: warning(deploymentKey, "spec.selector"),
+		},
+		{
+			name:       "deployment selector change while the release namespace is written out",
+			old:        manifest.Parse([]byte(deploymentManifest("apps/v1", "web", "web", 1)), "default", false),
+			new:        manifest.Parse([]byte(inNamespace("default", deploymentManifest("apps/v1", "web", "web-v2", 1))), "default", false),
+			wantStderr: warning(deploymentKey, "spec.selector"),
+		},
+		{
+			name:       "deployment selector change while the release namespace is left out",
+			old:        manifest.Parse([]byte(inNamespace("default", deploymentManifest("apps/v1", "web", "web", 1))), "default", false),
+			new:        manifest.Parse([]byte(deploymentManifest("apps/v1", "web", "web-v2", 1)), "default", false),
 			wantStderr: warning(deploymentKey, "spec.selector"),
 		},
 		{
@@ -95,6 +111,15 @@ func TestImmutableFieldWarnings(t *testing.T) {
 			name: "deployment renamed under the same key",
 			old:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
 			new:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web-v2", "web-v2", 1)),
+		},
+		{
+			name: "deployment moved to another namespace under the same key",
+			old:  resource(deploymentKey, "Deployment", deploymentManifest("apps/v1", "web", "web", 1)),
+			new: map[string]*manifest.MappingResult{deploymentKey: {
+				Name:    "other, web, Deployment (apps)",
+				Kind:    "Deployment",
+				Content: inNamespace("other", deploymentManifest("apps/v1", "web", "web-v2", 1)),
+			}},
 		},
 		{
 			name: "statefulset replaced by a deployment under the same key",
