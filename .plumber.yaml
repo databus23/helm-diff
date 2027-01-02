@@ -1,0 +1,20 @@
+# Plumber configuration: the default controls, with the changes below.
+# See https://getplumber.io/docs/cli/configuration
+extends: plumber:default
+version: "2.0"
+
+github:
+  controls:
+    githubActionMustComeFromAuthorizedSources:
+      includePlumberDefaults: true
+      # third-party actions the workflows run; the rest are in Plumber's defaults
+      trustedGithubActions:
+        - Vampire/setup-wsl
+        - egor-tensin/setup-cygwin
+        - luizm/action-sh-checker
+    # Repository settings no pull request can change. Delete these lines
+    # once master has branch protection and the release tags a ruleset.
+    branchMustBeProtected:
+      enabled: false
+    tagMustBeProtected:
+      enabled: false
