@@ -104,11 +104,12 @@ func (d *diffCmd) isAllowUnreleased() bool {
 // 1. without cluster access at all when --dry-run=true or --dry-run=client is specified.
 // 2. with cluster access when --dry-run is unspecified, false, or server.
 //
-// clusterAccessAllowed returns true when the mode is either 2 or 3.
+// clusterAccessAllowed returns true when the mode is 2.
 //
 // If false, helm-diff should not access the cluster at all.
 // More concretely:
 // - It shouldn't pass --validate to helm-template because it requires cluster access.
+// - It renders the chart as an install, i.e. without --is-upgrade for helm-template, because that is what the diff is shown as.
 // - It shouldn't get the current release manifest using helm-get-manifest because it requires cluster access.
 // - It shouldn't get the current release hooks using helm-get-hooks because it requires cluster access.
 // - It shouldn't get the current release values using helm-get-values because it requires cluster access.
@@ -363,7 +364,8 @@ func (d *diffCmd) runHelm3() error {
 		return fmt.Errorf("Failed to get release %s in namespace %s: %w", d.release, d.storage(), err)
 	}
 
-	installManifest, err := d.template(!newInstall)
+	// Without cluster access the diff is shown as if it was an install, so render it like one.
+	installManifest, err := d.template(!newInstall && d.clusterAccessAllowed())
 	if err != nil {
 		return fmt.Errorf("Failed to render chart: %w", err)
 	}
