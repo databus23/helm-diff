@@ -15,6 +15,7 @@ import (
 	"github.com/aryann/difflib"
 	"github.com/mgutz/ansi"
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/serializer/json"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -435,11 +436,40 @@ func preHandleSecrets(old, new *manifest.MappingResult) (v1.Secret, v1.Secret, e
 	return oldSecret, newSecret, oldSecretDecodeErr, newSecretDecodeErr
 }
 
+// onlyCoreSecrets drops the manifests that are not a Secret of the core API
+// group, so that they are left as they are. Other API groups have a kind named
+// Secret as well, such as secretsmanager.aws.upbound.io of Crossplane. Read as
+// a core Secret, such a resource would lose its spec, and with it the changes.
+func onlyCoreSecrets(old, new *manifest.MappingResult) (*manifest.MappingResult, *manifest.MappingResult) {
+	if !isCoreSecret(old) {
+		old = nil
+	}
+	if !isCoreSecret(new) {
+		new = nil
+	}
+	return old, new
+}
+
+// isCoreSecret reports whether the manifest is a Secret of the core API group,
+// whose apiVersion has no group. A manifest that cannot be read counts as one,
+// so that its content is not printed.
+func isCoreSecret(m *manifest.MappingResult) bool {
+	if m == nil || m.Kind != kindSecret {
+		return false
+	}
+	var typeMeta metav1.TypeMeta
+	if err := yaml.NewYAMLToJSONDecoder(bytes.NewBufferString(m.Content)).Decode(&typeMeta); err != nil {
+		return true
+	}
+	return !strings.Contains(typeMeta.APIVersion, "/")
+}
+
 // redactSecrets redacts secrets from the diff output.
 func redactSecrets(old, new *manifest.MappingResult) {
 	if (old != nil && old.Kind != kindSecret) || (new != nil && new.Kind != kindSecret) {
 		return
 	}
+	old, new = onlyCoreSecrets(old, new)
 	serializer := json.NewYAMLSerializer(json.DefaultMetaFactory, scheme.Scheme, scheme.Scheme)
 
 	oldSecret, newSecret, oldSecretDecodeErr, newSecretDecodeErr := preHandleSecrets(old, new)
@@ -491,6 +521,7 @@ func decodeSecrets(old, new *manifest.MappingResult) {
 	if (old != nil && old.Kind != kindSecret) || (new != nil && new.Kind != kindSecret) {
 		return
 	}
+	old, new = onlyCoreSecrets(old, new)
 	serializer := json.NewYAMLSerializer(json.DefaultMetaFactory, scheme.Scheme, scheme.Scheme)
 
 	oldSecret, newSecret, oldSecretDecodeErr, newSecretDecodeErr := preHandleSecrets(old, new)
