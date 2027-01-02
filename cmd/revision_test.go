@@ -1,9 +1,13 @@
 package cmd
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // configMapManifest returns the manifest of a ConfigMap whose data.key holds value.
@@ -97,7 +101,7 @@ data:
 		setupFakeHelm(t, "capture_args", manifestYAML, argsFile, "")
 
 		cmd := revisionCmd()
-		cmd.SetArgs([]string{"my-release", "1", "2", "--storage-namespace", "flux-system", "-n", "prod-apps"})
+		cmd.SetArgs([]string{"my-release", "1", "2", "--storage-namespace", "flux-system", "-n", "prod-apps", "--kube-context", "prod"})
 
 		err := cmd.Execute()
 		if err != nil {
@@ -110,11 +114,11 @@ data:
 		}
 		argsContent := string(data)
 
-		if !strings.Contains(argsContent, "get manifest my-release --revision 1 --namespace flux-system") {
-			t.Errorf("expected 'helm get manifest' for revision 1 to use --namespace flux-system, got:\n%s", argsContent)
+		if !strings.Contains(argsContent, "get all my-release --revision 1 --namespace flux-system --kube-context prod --template ") {
+			t.Errorf("expected 'helm get all' for revision 1 to use --namespace flux-system and --kube-context prod, got:\n%s", argsContent)
 		}
-		if !strings.Contains(argsContent, "get manifest my-release --revision 2 --namespace flux-system") {
-			t.Errorf("expected 'helm get manifest' for revision 2 to use --namespace flux-system, got:\n%s", argsContent)
+		if !strings.Contains(argsContent, "get all my-release --revision 2 --namespace flux-system --kube-context prod --template ") {
+			t.Errorf("expected 'helm get all' for revision 2 to use --namespace flux-system and --kube-context prod, got:\n%s", argsContent)
 		}
 	})
 
@@ -137,8 +141,8 @@ data:
 		}
 		argsContent := string(data)
 
-		if !strings.Contains(argsContent, "get manifest my-release --revision 1 --namespace flux-system-env") {
-			t.Errorf("expected 'helm get manifest' to use env var --namespace flux-system-env, got:\n%s", argsContent)
+		if !strings.Contains(argsContent, "get all my-release --revision 1 --namespace flux-system-env") {
+			t.Errorf("expected 'helm get all' to use env var --namespace flux-system-env, got:\n%s", argsContent)
 		}
 	})
 
@@ -161,8 +165,8 @@ data:
 		}
 		argsContent := string(data)
 
-		if !strings.Contains(argsContent, "get manifest my-release --revision 1 --namespace prod-apps") {
-			t.Errorf("expected 'helm get manifest' to fall back to target namespace --namespace prod-apps, got:\n%s", argsContent)
+		if !strings.Contains(argsContent, "get all my-release --revision 1 --namespace prod-apps") {
+			t.Errorf("expected 'helm get all' to fall back to target namespace --namespace prod-apps, got:\n%s", argsContent)
 		}
 	})
 }
@@ -201,6 +205,98 @@ data:
 			if _, err := os.Stat(argsFile); !os.IsNotExist(err) {
 				t.Errorf("expected helm not to be called for an invalid revision")
 			}
+		})
+	}
+}
+
+type revisionTestHook struct {
+	Path     string
+	Manifest string
+}
+
+func TestRevisionCommand_HookChanges(t *testing.T) {
+	hook := func(name, event string) revisionTestHook {
+		return revisionTestHook{
+			Path: "chart/templates/" + name + ".yaml",
+			Manifest: fmt.Sprintf(`apiVersion: batch/v1
+kind: Job
+metadata:
+  name: %s
+  annotations:
+    "helm.sh/hook": %s
+`, name, event),
+		}
+	}
+	lifecycle := []revisionTestHook{
+		hook("migration", "pre-upgrade"),
+		hook("cleanup", "post-upgrade"),
+	}
+	tests := []revisionTestHook{
+		hook("smoke-test", "test"),
+		hook("legacy-smoke-test", "test-success"),
+	}
+
+	cases := []struct {
+		name      string
+		revisions []string
+		first     []revisionTestHook
+		second    []revisionTestHook
+		flags     []string
+		want      []string
+	}{
+		{
+			name:      "latest lifecycle hooks",
+			revisions: []string{"1"},
+			first:     lifecycle,
+			want:      []string{"migration", "cleanup"},
+		},
+		{
+			name:      "explicit revisions with lifecycle hooks",
+			revisions: []string{"3", "2"},
+			second:    lifecycle,
+			flags:     []string{"--normalize-manifests"},
+			want:      []string{"migration", "cleanup"},
+		},
+		{
+			name:      "test hooks hidden by default",
+			revisions: []string{"2", "3"},
+			second:    tests,
+		},
+		{
+			name:      "test hooks included on request",
+			revisions: []string{"2", "3"},
+			second:    tests,
+			flags:     []string{"--include-tests"},
+			want:      []string{"smoke-test", "legacy-smoke-test"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			unchanged := strings.TrimSuffix(configMapManifest("unchanged"), "\n")
+			setupFakeHelmDual(t, unchanged, unchanged)
+			first, err := json.Marshal(tc.first)
+			require.NoError(t, err)
+			second, err := json.Marshal(tc.second)
+			require.NoError(t, err)
+			t.Setenv("HELM_DIFF_FAKE_HOOKS_1", string(first))
+			t.Setenv("HELM_DIFF_FAKE_HOOKS_2", string(second))
+
+			cmd := revisionCmd()
+			args := append([]string{"my-release", "--detailed-exitcode", "--output=diff", "-n", "prod-apps"}, tc.revisions...)
+			cmd.SetArgs(append(args, tc.flags...))
+			var execErr error
+			output, err := captureStdout(func() { execErr = cmd.Execute() })
+			require.NoError(t, err)
+			if len(tc.want) == 0 {
+				require.NoError(t, execErr)
+				require.Empty(t, output)
+				return
+			}
+			expectDetailedExitCode(t, execErr)
+			for _, name := range tc.want {
+				require.Contains(t, output, "prod-apps, "+name+", Job")
+			}
+			require.NotContains(t, output, "test-config")
 		})
 	}
 }

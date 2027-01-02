@@ -173,6 +173,14 @@ func getRelease(release string, revision int, namespace, kubeContext string) ([]
 	return outputWithRichError(cmd)
 }
 
+// getReleaseManifestAndHooks reads resources and hooks from the same release revision.
+func getReleaseManifestAndHooks(release string, revision int, namespace, kubeContext string) ([]byte, error) {
+	const resourceTemplate = `{{.Release.Manifest}}{{range .Release.Hooks}}{{printf "\n---\n# Source: %s\n%s\n" .Path .Manifest}}{{end}}`
+	args := append(helmGetArgs("all", release, revision, namespace, kubeContext), "--template", resourceTemplate)
+	cmd := exec.Command(os.Getenv("HELM_BIN"), args...)
+	return outputWithRichError(cmd)
+}
+
 // helmDependencyUpdateArgs builds the arguments for a `helm dependency update`
 // invocation on the chart at the given path.
 //

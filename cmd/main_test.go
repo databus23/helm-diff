@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/stretchr/testify/require"
 )
@@ -52,6 +55,36 @@ func printFakeHelmOutput() {
 	fmt.Print(os.Getenv("HELM_DIFF_FAKE_OUTPUT"))
 }
 
+func printFakeHelmDualOutput(index int) error {
+	manifest := os.Getenv(fmt.Sprintf("HELM_DIFF_FAKE_OUTPUT_%d", index))
+	if len(os.Args) < 3 || os.Args[1] != "get" || os.Args[2] != "all" {
+		fmt.Print(manifest)
+		return nil
+	}
+	templateIndex := slices.Index(os.Args, "--template")
+	if templateIndex < 0 || templateIndex+1 == len(os.Args) {
+		return fmt.Errorf("fake helm get all requires a template")
+	}
+
+	data := struct {
+		Release struct {
+			Manifest string
+			Hooks    []revisionTestHook
+		}
+	}{}
+	data.Release.Manifest = manifest
+	if hooks, ok := os.LookupEnv(fmt.Sprintf("HELM_DIFF_FAKE_HOOKS_%d", index)); ok {
+		if err := json.Unmarshal([]byte(hooks), &data.Release.Hooks); err != nil {
+			return err
+		}
+	}
+	rendered, err := template.New("get-all").Parse(os.Args[templateIndex+1])
+	if err != nil {
+		return err
+	}
+	return rendered.Execute(os.Stdout, data)
+}
+
 func TestMain(m *testing.M) {
 	if shouldRunFakeHelm() {
 		mode := os.Getenv("HELM_DIFF_FAKE_HELM_MODE")
@@ -78,10 +111,13 @@ func TestMain(m *testing.M) {
 				fmt.Fprintf(os.Stderr, "failed to write count file %q: %v\n", countFile, err)
 				os.Exit(1)
 			}
+			index := 2
 			if count == 1 {
-				fmt.Print(os.Getenv("HELM_DIFF_FAKE_OUTPUT_1"))
-			} else {
-				fmt.Print(os.Getenv("HELM_DIFF_FAKE_OUTPUT_2"))
+				index = 1
+			}
+			if err := printFakeHelmDualOutput(index); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
 			}
 		case "capture_args", "unreleased", "dependency_error":
 			argsFile := os.Getenv("HELM_DIFF_FAKE_ARGS_FILE")
