@@ -111,6 +111,12 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	// Start with the flag defaults even when the developer uses diff options.
+	for _, option := range diffOptionEnvVars {
+		if err := os.Unsetenv(option.env); err != nil {
+			panic(err)
+		}
+	}
 	os.Exit(m.Run())
 }
 

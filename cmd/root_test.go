@@ -102,3 +102,78 @@ func TestColorOnTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestDiffOptionEnvVarsOnCommands(t *testing.T) {
+	t.Cleanup(resetColors)
+
+	secret := func(password string) string {
+		return `---
+# Source: chart/templates/secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: credentials
+stringData:
+  password: ` + password + "\n"
+	}
+	run := func(t *testing.T, args ...string) (string, error) {
+		t.Helper()
+		cmd := New()
+		cmd.SetArgs(args)
+		cmd.SetErr(io.Discard)
+		var err error
+		out, captureErr := captureStdout(func() { err = cmd.Execute() })
+		require.NoError(t, captureErr)
+		return out, err
+	}
+	const (
+		redacted   = "password:"
+		suppressed = "Changes suppressed on sensitive content of type Secret"
+	)
+
+	t.Run("local", func(t *testing.T) {
+		args := []string{"local", t.TempDir(), t.TempDir(), "--detailed-exitcode"}
+
+		t.Setenv("HELM_DIFF_SUPPRESS_SECRETS", "")
+		setupFakeHelmDual(t, secret("old"), secret("newer"))
+		out, err := run(t, args...)
+		require.Contains(t, out, redacted)
+		require.NotContains(t, out, suppressed)
+		var cmdErr Error
+		require.ErrorAs(t, err, &cmdErr)
+		require.Equal(t, 2, cmdErr.Code)
+
+		// The variable hides the change, but it still counts as one.
+		t.Setenv("HELM_DIFF_SUPPRESS_SECRETS", "true")
+		setupFakeHelmDual(t, secret("old"), secret("newer"))
+		out, err = run(t, args...)
+		require.NotContains(t, out, redacted)
+		require.Contains(t, out, suppressed)
+		require.ErrorAs(t, err, &cmdErr)
+		require.Equal(t, 2, cmdErr.Code)
+	})
+
+	t.Run("invalid value", func(t *testing.T) {
+		t.Setenv("HELM_DIFF_SUPPRESS_SECRETS", "yes")
+		argsFile := t.TempDir() + "/args"
+		setupFakeHelm(t, "capture_args", "", argsFile, "")
+
+		for _, args := range [][]string{
+			{"my-release", "chart"}, // the deprecated root command
+			{"upgrade", "my-release", "chart"},
+			{"release", "release1", "release2"},
+			{"revision", "my-release", "1"},
+			{"rollback", "my-release", "1"},
+			{"local", "chart1", "chart2"},
+		} {
+			out, err := run(t, args...)
+			require.ErrorContains(t, err, `env var "HELM_DIFF_SUPPRESS_SECRETS"`, args)
+			require.Empty(t, out, args)
+		}
+		require.NoFileExists(t, argsFile, "helm must not be called")
+
+		// The version command has no such flag.
+		_, err := run(t, "version")
+		require.NoError(t, err)
+	})
+}

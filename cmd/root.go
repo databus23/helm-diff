@@ -50,7 +50,7 @@ func New() *cobra.Command {
 		//Alias root command to chart subcommand
 		Args: chartCommand.Args,
 		// parse the flags and check for actions like suppress-secrets, no-colors
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			var fc *bool
 
 			if cmd.Flags().Changed("color") {
@@ -67,6 +67,12 @@ func New() *cobra.Command {
 				if set && strings.TrimSpace(v) != "" {
 					_ = cmd.Flags().Set("output", v)
 				}
+			}
+
+			if err := applyDiffOptionEnvVars(cmd.Flags()); err != nil {
+				// The flags are fine, so the usage would not help.
+				cmd.SilenceUsage = true
+				return err
 			}
 
 			// Dyff relies on bunt, default to color=on
@@ -88,6 +94,8 @@ func New() *cobra.Command {
 					bunt.SetColorSettings(bunt.OFF, bunt.OFF)
 				}
 			}
+
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.Println(`Command "helm diff" is deprecated, use "helm diff upgrade" instead`)
